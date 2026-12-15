@@ -12,7 +12,7 @@ tags: ["spec/rule"]
 Decision: approved
 Delivery: implemented — the Consult section shipped in `.agents/skills/bapo/SKILL.md` on the feature branch merged 2026-12-11.
 Source / rationale: Owner decisions 2026-12-11 (Captain, this session): users address BAPO by name as an assistant ("bapo tell me about flow 1"); the owner chose "both" triggers (implicit name-mention plus the explicit `bapo ask` command), then amended the semantics — answering from the contract is the default behavior, and BAPO chooses the mode from that grounding, rather than consulting merely in addition to a mode.
-Related: [[Q-001]] (placeholder, unrelated), TERM-001 placeholder, ENT-001 placeholder
+Related: [[RULE-002]], [[RULE-003]], [[RULE-004]]
 
 Rule: When the human addresses BAPO by name ("bapo …") or uses the explicit "bapo ask …", answering from the contract is the default behavior, and mode selection follows from that grounding: the agent reads Home.md and the owning notes for the topic from disk, cites each claim's note ID, and labels what is approved, proposed, or observed. From that grounding the agent chooses the mode the request needs — `add` or `update` when the human asks to record or change something, `resume` when continuing a recorded scope — and states the choice in one sentence; a pure question needs no mode.
 Exceptions: A consult reply records nothing and triggers no discovery by itself; an answered question is not a decision made. When the contract cannot answer, the agent names the specific missing note and offers to record it. The reply must cite the owning note ID for every claim, must label what is approved, proposed, or observed, and must name what the contract lacks when it cannot fully answer; the layout beyond those invariants is the agent's.

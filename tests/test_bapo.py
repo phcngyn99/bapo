@@ -1,6 +1,10 @@
-"""Tests for scripts/bapo.py (new + update). Run from the repo root:
+"""Tests for scripts/bapo.py (installation lifecycle). Run from the repo root:
 python3 -m unittest discover -s tests -v
 """
+import hashlib
+import importlib.util
+import io
+import json
 import os
 import shutil
 import subprocess
@@ -9,6 +13,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "bapo.py"
@@ -16,10 +21,10 @@ SOURCE_SKILL = REPO_ROOT / ".agents" / "skills" / "bapo"
 MARKER = ".agents/skills/bapo/SKILL.md"
 
 
-def run_bapo(*args):
+def run_bapo(*args, cwd=REPO_ROOT):
     return subprocess.run(
         [sys.executable, "scripts/bapo.py", *map(str, args)],
-        cwd=REPO_ROOT,
+        cwd=cwd,
         capture_output=True,
         text=True,
     )
@@ -88,96 +93,252 @@ class NewTests(unittest.TestCase):
         self.assertFalse((self.tmp / "AGENTS.md").exists())
 
 
+    def test_preserves_other_skills_and_refuses_existing_bapo(self):
+        other = self.tmp / ".agents/skills/other"
+        other.mkdir(parents=True)
+        (other / "SKILL.md").write_text("mine")
+        result = run_bapo("new", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((other / "SKILL.md").read_text(), "mine")
+        shutil.rmtree(self.tmp / "contract")
+        self.assertEqual(run_bapo("new", self.tmp).returncode, 1)
+        self.assertFalse((self.tmp / "contract").exists())
+
+    def test_rejects_linked_destinations_before_writing(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        for name in ("AGENTS.md", ".agents", ".agents/skills", "contract"):
+            with self.subTest(name=name):
+                project = self.tmp / name.replace("/", "-").replace(".", "_")
+                link = project / name
+                link.parent.mkdir(parents=True)
+                link.symlink_to(outside / "missing" if name == "AGENTS.md" else outside)
+                self.assertEqual(run_bapo("new", project).returncode, 1)
+                self.assertEqual(list(outside.iterdir()), [])
+                self.assertFalse((project / "contract/Home.md").exists())
+
+
 class UpdateTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="bapo-update-test-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        (self.tmp / ".agents" / "skills").mkdir(parents=True)
-        shutil.copytree(SOURCE_SKILL, self.tmp / ".agents" / "skills" / "bapo")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name) / "source"
+        self.project = Path(tmp.name) / "project"
+        (self.repo / "scripts").mkdir(parents=True)
+        shutil.copy2(SCRIPT, self.repo / "scripts")
+        (self.repo / "contract-template").mkdir()
+        (self.repo / "contract-template/Home.md").write_text("contract")
+        self.source = self.repo / ".agents/skills/bapo"
+        self.source.mkdir(parents=True)
+        (self.source / "SKILL.md").write_bytes(b"first\nsecond\n")
+        (self.source / "obsolete").write_bytes(b"old")
+        self.git("init", "-q")
+        self.release("v1")
+        self.cli("new")
+        self.skill = self.project / ".agents/skills/bapo"
+        self.file = self.skill / "SKILL.md"
+        self.manifest = self.skill / "manifest.json"
+        self.backup = self.skill.with_name(".bapo-prev")
 
-    def make_stale(self):
-        skill = self.tmp / ".agents" / "skills" / "bapo" / "SKILL.md"
-        text = skill.read_text(encoding="utf-8")
-        skill.write_text(text.replace("## Modes\n", ""), encoding="utf-8")
-        old = time.time() - 3600
-        os.utime(skill, (old, old))
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.repo, text=True).strip()
 
-    def test_refreshes_stale_copy(self):
-        self.make_stale()
-        result = run_bapo("update", self.tmp)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        installed = self.tmp / ".agents" / "skills" / "bapo" / "SKILL.md"
-        self.assertEqual(
-            installed.read_text(encoding="utf-8"),
-            (SOURCE_SKILL / "SKILL.md").read_text(encoding="utf-8"),
-        )
+    def release(self, version):
+        self.git("add", "-A")
+        self.git("-c", "user.email=test@example.org", "-c", "user.name=Test",
+                 "commit", "--no-gpg-sign", "-qm", version)
+        self.git("tag", version)
 
-    def test_check_writes_nothing(self):
-        self.make_stale()
-        result = run_bapo("update", self.tmp, "--check")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        skill = self.tmp / ".agents" / "skills" / "bapo" / "SKILL.md"
-        self.assertNotIn("## Modes\n", skill.read_text(encoding="utf-8"))
+    def upgrade_source(self):
+        (self.source / "obsolete").unlink()
+        (self.source / "SKILL.md").write_text("next")
+        (self.source / "new").write_bytes(b"\xff")
+        self.release("v2")
 
-    def test_refuses_local_customization(self):
-        skill = self.tmp / ".agents" / "skills" / "bapo" / "SKILL.md"
-        skill.write_text(
-            skill.read_text(encoding="utf-8") + "\n## Local rule\nDo it my way.\n",
-            encoding="utf-8",
-        )
-        result = run_bapo("update", self.tmp)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("my way", skill.read_text(encoding="utf-8"))
-        forced = run_bapo("update", self.tmp, "--force")
-        self.assertEqual(forced.returncode, 0, forced.stderr)
-        self.assertNotIn("my way", skill.read_text(encoding="utf-8"))
+    def cli(self, command, *args, code=0):
+        result = run_bapo(command, self.project, *args, cwd=self.repo)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return result.stdout + result.stderr
 
-    def test_refuses_missing_skill(self):
-        empty = Path(tempfile.mkdtemp(prefix="bapo-update-empty-"))
-        self.addCleanup(shutil.rmtree, empty, ignore_errors=True)
-        result = run_bapo("update", empty)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("provision first", result.stderr)
+    def test_manifest_and_read_only_inspection(self):
+        self.assertTrue(self.manifest.exists())
+        original = self.manifest.read_bytes()
+        info = json.loads(original)
+        self.assertEqual(info["version"], "v1")
+        self.assertEqual(info["source_revision"], self.git("rev-parse", "HEAD"))
+        self.assertEqual(info["checksums"]["SKILL.md"], hashlib.sha256(b"first\nsecond\n").hexdigest())
+        self.upgrade_source()
+        for output in (self.cli("status"), self.cli("update", "--check")):
+            self.assertIn("v1", output)
+            self.assertIn("Source version: v2", output)
+            self.assertIn("obsolete", output)
+        self.assertEqual(self.manifest.read_bytes(), original)
+        self.assertFalse(self.backup.exists())
+        self.assertTrue((self.skill / "obsolete").exists())
 
-    def test_prints_source_version(self):
-        result = run_bapo("update", self.tmp, "--check")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Source version:", result.stdout)
+    def test_upgrade_replaces_tree_noop_preserves_backup_and_rollback_swaps(self):
+        self.upgrade_source()
+        self.cli("update")
+        self.assertFalse((self.skill / "obsolete").exists())
+        self.assertEqual((self.skill / "new").read_bytes(), b"\xff")
+        self.assertEqual(self.file.read_text(), "next")
+        self.cli("update")
+        self.assertEqual((self.backup / "SKILL.md").read_text(), "first\nsecond\n")
+        self.cli("rollback")
+        self.assertEqual(self.file.read_text(), "first\nsecond\n")
+        self.assertEqual(json.loads(self.manifest.read_bytes())["version"], "v1")
+        self.assertEqual((self.backup / "SKILL.md").read_text(), "next")
+        self.assertEqual((self.project / "contract/Home.md").read_text(), "contract")
+
+    def test_refuses_old_reordered_truncated_deleted_and_added_files(self):
+        for content in ("second\nfirst\n", "first\n", "my way"):
+            self.file.write_text(content)
+            old = time.time() - 3600
+            os.utime(self.file, (old, old))
+            self.cli("update", code=1)
+            self.assertEqual(self.file.read_text(), content)
+        self.file.unlink()
+        self.cli("update", code=1)
+        self.file.write_text("first\nsecond\n")
+        (self.skill / "mine").write_text("local")
+        self.assertIn("mine", self.cli("status"))
+        self.cli("update", "--check", code=1)
+        self.cli("update", "--force")
+        self.assertFalse((self.skill / "mine").exists())
+        self.assertEqual((self.backup / "mine").read_text(), "local")
+        self.file.write_text("more edits")
+        self.cli("rollback", code=1)
+        self.assertEqual(self.file.read_text(), "more edits")
+
+    def test_legacy_adoption_and_invalid_manifest(self):
+        self.manifest.unlink(missing_ok=True)
+        self.assertIn("legacy", self.cli("status").lower())
+        self.cli("update")
+        self.assertTrue(self.manifest.exists())
+        self.manifest.unlink()
+        self.file.write_text("unknown")
+        self.cli("update", code=1)
+        self.cli("update", "--force")
+        self.assertEqual((self.backup / "SKILL.md").read_text(), "unknown")
+        self.manifest.write_text("{}")
+        self.cli("update", code=1)
+
+    def test_refuses_missing_skill_or_backup(self):
+        self.cli("rollback", code=1)
+        shutil.rmtree(self.skill)
+        self.assertIn("provision first", self.cli("update", code=1))
 
     def test_refuses_dirty_source(self):
-        dirty = REPO_ROOT / "_bapo_dirty_test_marker.tmp"
-        dirty.write_text("uncommitted\n", encoding="utf-8")
-        self.addCleanup(lambda: dirty.exists() and dirty.unlink())
-        self.make_stale()
-        result = run_bapo("update", self.tmp)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("uncommitted", result.stderr)
-        forced = run_bapo("update", self.tmp, "--force")
-        self.assertEqual(forced.returncode, 0, forced.stderr)
+        (self.repo / "dirty").write_text("uncommitted")
+        self.assertIn("uncommitted", self.cli("update", code=1))
+        self.cli("update", "--force")
 
     def test_refuses_recently_modified_target(self):
-        self.make_stale()  # differs from source, mtime set old
-        result = run_bapo("update", self.tmp)
-        self.assertEqual(result.returncode, 0, result.stderr)  # old mtime passes
-        skill = self.tmp / ".agents" / "skills" / "bapo" / "SKILL.md"
-        skill.write_text(
-            skill.read_text(encoding="utf-8").replace("## Modes\n", ""),
-            encoding="utf-8",
-        )  # differs from source, mtime is now
-        result = run_bapo("update", self.tmp)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("mid-edit", result.stderr)
-        forced = run_bapo("update", self.tmp, "--force")
-        self.assertEqual(forced.returncode, 0, forced.stderr)
+        self.file.write_text("first\n")
+        self.assertIn("mid-edit", self.cli("update", code=1))
+        self.cli("update", "--force")
+        self.assertEqual(self.file.read_text(), "first\nsecond\n")
 
-    def test_creates_backup_before_overwrite(self):
-        self.make_stale()
-        stale_text = (self.tmp / ".agents" / "skills" / "bapo" / "SKILL.md").read_text(encoding="utf-8")
-        result = run_bapo("update", self.tmp)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        backup = self.tmp / ".agents" / "skills" / ".bapo-prev" / "SKILL.md"
-        self.assertTrue(backup.is_file())
-        self.assertEqual(backup.read_text(encoding="utf-8"), stale_text)
+    def test_validation_failure_reports_installed_state_and_allows_rollback(self):
+        self.upgrade_source()
+        validator = self.project / "contract/scripts/validate.py"
+        validator.parent.mkdir()
+        validator.write_text("raise SystemExit(7)")
+        output = self.cli("update", code=7)
+        self.assertIn("rollback", output)
+        self.assertEqual(self.file.read_text(), "next")
+        self.cli("rollback")
+        self.assertEqual(self.file.read_text(), "first\nsecond\n")
+
+    def test_never_updates_source_checkout(self):
+        result = run_bapo("update", self.repo, "--force", cwd=self.repo)
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse((self.source / "manifest.json").exists())
+
+    def test_failed_swap_restores_installation_and_previous_backup(self):
+        self.upgrade_source()
+        self.cli("update")
+        self.file.write_text("local")
+        spec = importlib.util.spec_from_file_location("bapo", self.repo / "scripts/bapo.py")
+        bapo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bapo)
+        rename = Path.rename
+
+        def fail_publish(path, destination):
+            if path.name == "next" and destination == self.skill.resolve():
+                raise OSError("publish failed")
+            return rename(path, destination)
+
+        with patch("sys.stdout", io.StringIO()), patch.object(Path, "rename", fail_publish), patch.object(
+            sys, "argv", ["bapo", "update", str(self.project), "--force"]
+        ), self.assertRaisesRegex(SystemExit, "publish failed"):
+            bapo.main()
+        self.assertEqual(self.file.read_text(), "local")
+        self.assertEqual((self.backup / "SKILL.md").read_text(), "first\nsecond\n")
+
+    def test_records_dirty_skill_only(self):
+        revision = self.git("rev-parse", "HEAD")
+        (self.repo / "docs").write_text("uncommitted")
+        self.cli("update", "--force")
+        self.assertEqual(json.loads(self.manifest.read_bytes())["source_revision"], revision)
+        (self.source / "SKILL.md").write_text("uncommitted")
+        self.cli("update", "--force")
+        self.assertEqual(json.loads(self.manifest.read_bytes())["source_revision"], revision + "-dirty")
+
+    def test_preserves_unrelated_backup_directory(self):
+        self.backup.mkdir()
+        (self.backup / "mine").write_text("local")
+        self.upgrade_source()
+        self.cli("update", "--force", code=1)
+        self.assertEqual((self.backup / "mine").read_text(), "local")
+
+    def test_preserves_untracked_backup_with_skill(self):
+        self.backup.mkdir()
+        (self.backup / "SKILL.md").write_text("unrelated")
+        self.upgrade_source()
+        self.cli("update", "--force", code=1)
+        self.assertEqual((self.backup / "SKILL.md").read_text(), "unrelated")
+
+    def test_protects_modified_backup(self):
+        self.upgrade_source()
+        self.cli("update")
+        (self.backup / "SKILL.md").write_text("edited")
+        self.cli("rollback", code=1)
+        (self.source / "SKILL.md").write_text("third")
+        self.release("v3")
+        self.cli("update", "--force", code=1)
+        self.assertEqual((self.backup / "SKILL.md").read_text(), "edited")
+
+    def test_rejects_invalid_checksum_for_missing_file(self):
+        data = json.loads(self.manifest.read_text())
+        data["checksums"]["obsolete"] = None
+        self.manifest.write_text(json.dumps(data))
+        (self.skill / "obsolete").unlink()
+        self.cli("update", code=1)
+
+    def test_missing_entrypoint_cannot_become_rollback(self):
+        self.file.unlink()
+        self.cli("update", "--force", code=1)
+        self.assertFalse(self.backup.exists())
+
+    def test_rejects_recursive_destination(self):
+        for path in (self.source, self.repo / "contract-template"):
+            result = run_bapo("new", path / "demo", "--dry-run", cwd=self.repo)
+            self.assertEqual(result.returncode, 1)
+
+    def test_refuses_empty_backup(self):
+        self.backup.mkdir()
+        self.cli("rollback", code=1)
+        self.assertEqual(self.file.read_text(), "first\nsecond\n")
+
+    def test_force_does_not_follow_links(self):
+        outside = self.project / "outside"
+        outside.mkdir()
+        for link in (self.skill / "link", self.backup, self.source / "link"):
+            link.symlink_to(outside)
+            self.cli("update", "--force", code=1)
+            self.assertTrue(link.is_symlink())
+            link.unlink()
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
-# Product specification template
+# BAPO product contract
 
-Start with [[AGENTS]]. This vault is a specification for humans and AI agents; documentation approval does not mean implementation.
+Read [[Product]] for the objective, users and intended outcome. Start with [[AGENTS]]. This vault is a specification for humans and AI agents; documentation approval does not mean implementation.
 
 ## Browse
 
@@ -28,18 +28,20 @@ Graph view shows note links. Use a local graph around a rule to inspect its refe
 
 See the [BAPO skill](../.agents/skills/bapo/SKILL.md). [[AGENTS]] selects this workflow for product definition and requirement changes. Development requests read approved notes without restarting discovery.
 
-## Start a project
+## Discovery coverage
 
-Copy this folder as contract/ in the target project. The example ID notes illustrate structure only; replace them and update their references as actual product decisions are defined. Keep local app state out of version control.
+| Area | State | Record |
+|---|---|---|
+| Contract questions | Reviewed | [[RULE-001]] |
+| Decision questions | Reviewed | [[RULE-002]] |
+| Product framing and guidance | Deferred | Confirm the wording in [[Product]], [[RULE-003]] and [[RULE-004]] during the next owner review. Existing behavior remains unchanged. |
+| Long-term usability | Deferred | Requires repeated observations across real changes and fresh sessions. |
 
 ## Current discovery handoff
 
-BAPO's own specification is under construction; this vault holds real decisions for BAPO itself as they are approved. Do not infer approval or readiness from this section's existence.
+- Scope and next activity — Regression checks for contract answers, decision questions, help and sync. See [[rules]].
+- Outcome — Sufficiently understood for testing the existing behavior. The historical checks do not verify the current build.
+- Remaining gaps — The help and sync notes describe shipped behavior. Exact wording and the proposed user grouping still need owner review.
+- Resume when the owner reviews those descriptions or a new evaluation shows a discrepancy. Compare the affected note with the observed reply. Preserve unaffected decisions.
 
-- Current scope and intended next activity: recording BAPO's own capabilities as approved rules; next, the remaining feature decisions (help, sync) and the product's objective/users still need their own notes.
-- Outcome and reason: paused — the consult rule is recorded; the session's remaining work (skill text, docs, eval) is repository maintenance, not discovery.
-- Applicable decisions and affected IDs: [[rules/RULE-001]] (name-mention and `bapo ask` answer from the contract by default, mode chosen from the grounding; approved, implemented); [[rules/RULE-002]] (decision questions follow a three-part reply format: question, step table, 30-second explanation; approved, implemented).
-- Remaining gaps and blockers: help and sync are skill policy but not yet recorded as their own rules; the objective/users/outcome of BAPO as a product are undefined in this vault; some rules' Related links still point at template placeholders.
-- Next evidence source/action and reason to resume: a `bapo add` session for the next capability decision; resume from this handoff, not from chat memory.
-
-Reuse applicable confirmed knowledge. Review changed assumptions and dependencies without restarting the full product interview.
+Only genuine product notes count toward coverage. The remaining template examples in other folders and the illustrative Canvas do not establish product facts.

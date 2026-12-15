@@ -8,7 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `scripts/bapo.py` — one entry point: `new TARGET [--dry-run]` provisions a project (contract copy, skill copy, AGENTS.md pointer); `update TARGET [--check] [--force]` refreshes a provisioned project's `.agents/skills/bapo/` from the source repository — refuses when the target has local customizations (content the source lacks) unless `--force`, `--check` writes nothing, and runs the target's contract validator afterwards. Replaces `scripts/new-project.py` and `scripts/update-skill.py`.
+- `scripts/bapo.py` replaces `scripts/new-project.py` and `scripts/update-skill.py`. Use `new` alongside other project skills, `status` to inspect the installation, `update --check` to preview an upgrade and `rollback` to recover the previous copy.
+- Installed manifests record source versions, revisions and file checksums. Updates detect deleted and reordered content and propagate validator failures.
+- [Behavioral regression runner](docs/eval/runner.md), [pickup project](docs/examples/pickup/README.md) and [product brief](contract/Product.md).
+
+### Changed
+
+- The main skill loads detailed persistence and amendment checks when needed. BAPO's contract now records the existing help and sync behavior with historical evidence.
 
 ## [0.4.0] — 2026-12-11
 

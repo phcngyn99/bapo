@@ -1,6 +1,6 @@
 # Grounding reference — verifying shared understanding
 
-Load this file when interpreting a human answer, before recording any decision as approved, and whenever a misunderstanding is suspected. Basis: Clark & Brennan, "Grounding in Communication" (1991); Brennan, "The Grounding Problem in Conversations With and Through Computers" (1998). Adaptations for a conversational AI agent are labeled. Return the understood meaning, approval evidence, or precise unresolved ambiguity to the main loop. Persistence and completion belong to `../SKILL.md`. Use ordinary product language in interviews; explain grounding when asked about methodology.
+Load this file when interpreting a human answer, before recording any decision as approved, and whenever a misunderstanding is suspected. Basis: Clark & Brennan, "Grounding in Communication" (1991); Brennan, "The Grounding Problem in Conversations With and Through Computers" (1998). Adaptations for a conversational AI agent are labeled. Return the understood meaning, approval evidence, or precise unresolved ambiguity to the main loop. For recording and amendments, follow [persistence](persistence.md) and [ripples](ripples.md). Completion belongs to `../SKILL.md`. Use ordinary product language in interviews; explain grounding when asked about methodology.
 
 ## The criterion
 
