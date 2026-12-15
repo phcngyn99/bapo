@@ -1,6 +1,6 @@
 # Compatibility pointer only; term notes are authoritative.
 schema_version: 2
-project: "<project name>"
+project: "BAPO"
 terms_path: terms
 index: glossary.md
 values: {}

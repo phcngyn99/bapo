@@ -4,15 +4,15 @@ Navigation only. Linked notes own the definitions.
 
 [[domain/Domain context]]
 
-## Entitys
+## Entities
 
-- [[ENT-001]] — <entity>
+- [[ENT-001]] — Product decision
 
 ## Relationships
 
-- [[REL-001]] — <relationship>
+- [[REL-001]] — Decision replacement
 
 ## States
 
-- [[STATE-001]] — <entity state>
+- [[STATE-001]] — Decision status
 

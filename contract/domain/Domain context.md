@@ -1,19 +1,3 @@
 # Domain context
 
-Define concepts here; reference glossary IDs. Use proposed/approved/superseded for each entry.
-
-Decision: proposed
-
-Meaning: <identity, purpose and scope>
-
-Terms: [[TERM-001]]
-
-Decision: proposed
-
-Definition: <entities, direction, cardinality, optionality and lifetime>
-
-Decision: proposed
-
-Definition: <meaning and allowed transitions>
-
-Related rules: <RULE IDs>
+Use [[ENT-001]] for identity, [[REL-001]] for replacement history and [[STATE-001]] for the distinction between approval and delivery.
