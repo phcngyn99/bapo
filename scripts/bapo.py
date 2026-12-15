@@ -1,39 +1,24 @@
 #!/usr/bin/env python3
-"""BAPO project tooling — provision and update BAPO projects from this source repository.
+"""Provision projects and manage the installed BAPO skill from this checkout.
 
-Usage:
-  bapo.py new TARGET [--dry-run]           Provision a new project.
-  bapo.py update TARGET [--check] [--force]  Refresh an existing project's skill copy.
-
-new copies contract-template/ to <TARGET>/contract/, .agents/ to <TARGET>/.agents/,
-then points <TARGET>/AGENTS.md at both.
-
-update copies .agents/skills/bapo/ from this repository into
-<TARGET>/.agents/skills/bapo/ so provisioned projects track the tagged skill
-version. Preflight checks, in order:
-
-- prints the source version (nearest tag or untyped HEAD);
-- refuses when the source repository has uncommitted changes (--force overrides);
-- refuses when a target skill file differs from the source and was modified
-  in the last 5 minutes — an agent session may be mid-edit (--force overrides);
-- refuses when a target file contains content the source does not have (or
-  adds a file the source lacks) — local customizations (--force overrides).
-
---check reports the plan and writes nothing. On a real update, the previous
-skill copy is backed up to <TARGET>/.agents/skills/.bapo-prev/ before the
-overwrite. The target's contract/ is never touched; when it exists, its
-structural validator runs afterwards as a read-only confirmation.
+Only new creates a contract. Update replaces the complete skill and retains
+one previous copy. Rollback exchanges the installed and previous copies.
 """
 import argparse
+import hashlib
+import json
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE_CONTRACT = REPO_ROOT / "contract-template"
-TEMPLATE_AGENTS = REPO_ROOT / ".agents"
+MANIFEST = "manifest.json"
 SOURCE_SKILL = REPO_ROOT / ".agents" / "skills" / "bapo"
 IGNORE = shutil.ignore_patterns(".DS_Store", "__pycache__")
 
@@ -55,195 +40,266 @@ def refuse(reason: str) -> None:
     sys.exit(1)
 
 
-def source_version() -> str:
+def git(*args):
     try:
-        describe = subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "describe", "--tags"],
-            capture_output=True, text=True,
-        )
-        if describe.returncode == 0:
-            return describe.stdout.strip()
-        head = subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "rev-parse", "--short", "HEAD"],
-            capture_output=True, text=True,
-        )
-        return f"untagged {head.stdout.strip()}" if head.returncode == 0 else "unknown"
-    except OSError:
-        return "unknown"
+        result = subprocess.run(["git", "--no-optional-locks", "-C", str(REPO_ROOT), *args],
+                                capture_output=True, text=True)
+    except FileNotFoundError:
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def source_is_dirty() -> bool:
-    result = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "status", "--porcelain"],
-        capture_output=True, text=True,
-    )
-    return result.returncode == 0 and bool(result.stdout.strip())
+def checked_path(root, relative):
+    path = root
+    for name in Path(relative).parts:
+        path = path / name
+        if path.is_symlink():
+            refuse(f"symbolic link at {path}")
+    return path
 
 
-def differing_files(target: Path) -> list[Path]:
-    return [
-        path.relative_to(target)
-        for path in sorted(target.rglob("*"))
-        if path.is_file()
-        and path.name != ".DS_Store"
-        and (not (SOURCE_SKILL / path.relative_to(target)).exists()
-             or path.read_bytes() != (SOURCE_SKILL / path.relative_to(target)).read_bytes())
-    ]
-
-
-
-def cmd_new(args: argparse.Namespace) -> None:
-    target = Path(args.target).resolve()
-    contract_dst = target / "contract"
-    agents_dst = target / ".agents"
-
-    if target.exists() and not target.is_dir():
-        refuse(f"{target} exists and is not a directory")
-    if contract_dst.exists():
-        refuse(f"{contract_dst} already exists")
-    if agents_dst.exists():
-        refuse(f"{agents_dst} already exists")
-
-    agents_md = target / "AGENTS.md"
-    if agents_md.exists():
-        existing = agents_md.read_text(encoding="utf-8")
-        pointer_state = "already-present" if MARKER in existing else "append"
-    else:
-        pointer_state = "create"
-
-    if args.dry_run:
-        print(f"Would create {contract_dst} (from {TEMPLATE_CONTRACT})")
-        print(f"Would create {agents_dst} (from {TEMPLATE_AGENTS})")
-        if pointer_state == "append":
-            print(f"Would append pointer to {agents_md}")
-        elif pointer_state == "create":
-            print(f"Would create {agents_md}")
+def files(root):
+    for entry in sorted(root.iterdir()):
+        if entry.is_symlink():
+            refuse(f"symbolic link at {entry}")
+        if entry.is_dir():
+            yield from files(entry)
+        elif entry.is_file():
+            yield entry
         else:
-            print(f"Pointer already present in {agents_md}")
+            refuse(f"unsupported file at {entry}")
+
+
+def checksums(root):
+    return {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in files(root) if path != root / MANIFEST and path.name != ".DS_Store"}
+
+
+def source_manifest():
+    checked_path(REPO_ROOT, SOURCE_SKILL.relative_to(REPO_ROOT))
+    if not (SOURCE_SKILL / "SKILL.md").is_file() or (SOURCE_SKILL / MANIFEST).exists():
+        refuse(f"expected SKILL.md and no installed manifest at {SOURCE_SKILL}")
+    revision = git("rev-parse", "HEAD")
+    version = git("describe", "--tags") or (f"untagged {revision[:7]}" if revision else "unknown")
+    revision = revision or "unknown"
+    if git("status", "--porcelain", "--", str(SOURCE_SKILL.relative_to(REPO_ROOT))):
+        revision += "-dirty"
+    return {"version": version, "source_revision": revision,
+            "checksums": checksums(SOURCE_SKILL)}
+
+
+def read_manifest(skill):
+    path = skill / MANIFEST
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return None
+    if (isinstance(data, dict) and isinstance(data.get("checksums"), dict)
+            and "SKILL.md" in data["checksums"]
+            and all(key and not key.startswith("/") and ".." not in key.split("/")
+                    and isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value)
+                    for key, value in data["checksums"].items())
+            and all(isinstance(data.get(key), str) for key in ("version", "source_revision"))):
+        return data
+    return None
+
+
+def stage_skill(destination, manifest):
+    shutil.copytree(SOURCE_SKILL, destination, symlinks=True, ignore=IGNORE)
+    if checksums(destination) != manifest["checksums"]:
+        refuse("source files changed while copying")
+    (destination / MANIFEST).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+                                        encoding="utf-8")
+
+
+def move(stack, source, destination):
+    source.rename(destination)
+    stack.callback(destination.rename, source)
+
+
+def cmd_new(args):
+    project = args.project
+    skill = args.skill
+    contract = checked_path(project, "contract")
+    pointer = checked_path(project, "AGENTS.md")
+    for path in (contract, skill):
+        if path.exists():
+            refuse(f"{path} already exists")
+    for path in (project, skill.parent.parent, skill.parent):
+        if path.exists() and not path.is_dir():
+            refuse(f"{path} exists and is not a directory")
+    if pointer.exists() and not pointer.is_file():
+        refuse(f"{pointer} is not a regular file")
+    existing = pointer.read_bytes() if pointer.exists() else b""
+    append = MARKER.encode() not in existing
+    manifest = source_manifest()
+    if args.dry_run:
+        print(f"Would create {contract} and {skill} ({manifest['version']})")
+        print(f"Would update {pointer}" if append else f"Pointer already present in {pointer}")
         return
 
-    target.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(TEMPLATE_CONTRACT, contract_dst, ignore=IGNORE)
-    shutil.copytree(TEMPLATE_AGENTS, agents_dst, ignore=IGNORE)
-
-    if pointer_state == "append":
-        with agents_md.open("a", encoding="utf-8") as f:
-            f.write(POINTER)
-        print(f"Appended pointer to {agents_md}")
-    elif pointer_state == "create":
-        agents_md.write_text(POINTER.lstrip(), encoding="utf-8")
-        print(f"Created {agents_md}")
-    else:
-        print(f"Pointer already present in {agents_md}")
-
-    print(f"Created {contract_dst}")
-    print(f"Created {agents_dst}")
+    project.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=project) as tmp, ExitStack() as undo:
+        stage = Path(tmp)
+        shutil.copytree(TEMPLATE_CONTRACT, stage / "contract", ignore=IGNORE)
+        stage_skill(stage / "skill", manifest)
+        for path in (skill.parent.parent, skill.parent):
+            if not path.exists():
+                path.mkdir()
+                undo.callback(path.rmdir)
+        move(undo, stage / "contract", contract)
+        move(undo, stage / "skill", skill)
+        if append:
+            replacement = stage / "AGENTS.md"
+            replacement.write_bytes(existing + (POINTER if existing else POINTER.lstrip()).encode())
+            if pointer.exists():
+                shutil.copymode(pointer, replacement)
+            replacement.replace(pointer)
+        undo.pop_all()
+    print(f"Created {contract} and {skill} ({manifest['version']}).")
     print("Next: validate with  python3 contract/scripts/validate.py")
 
 
-def local_customizations(target: Path) -> list[str]:
-    """Files whose content the source does not fully contain."""
-    flagged = []
-    for path in sorted(target.rglob("*")):
-        if not path.is_file() or path.name == ".DS_Store":
-            continue
-        rel = path.relative_to(target)
-        source_file = SOURCE_SKILL / rel
-        if not source_file.exists():
-            flagged.append(f"{rel} (file does not exist in the source)")
-            continue
-        if path.read_bytes() == source_file.read_bytes():
-            continue
-        source_lines = set(source_file.read_text(encoding="utf-8").splitlines())
-        target_lines = path.read_text(encoding="utf-8").splitlines()
-        extra = [line for line in target_lines if line.strip() and line not in source_lines]
-        if extra:
-            preview = "; ".join(extra[:2])
-            flagged.append(f"{rel} ({len(extra)} line(s) not in source, e.g. {preview})")
-    return flagged
+def differences(before, after):
+    return sorted(key for key in before.keys() | after.keys() if before.get(key) != after.get(key))
 
 
-def cmd_update(args: argparse.Namespace) -> None:
-    if not SOURCE_SKILL.is_dir():
-        refuse(f"source skill not found at {SOURCE_SKILL}")
+def fingerprint(root):
+    # Include the manifest itself and any customizations saved by a forced update.
+    hashes = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+              for p in files(root) if p.name != ".DS_Store"}
+    return hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
 
-    version = source_version()
-    print(f"Source version: {version}")
 
-    if not args.force and source_is_dirty():
-        refuse(
-            "the source repository has uncommitted changes — you would ship "
-            "uncommitted state; commit and push (or tag) first, or pass --force"
-        )
+def exchange(skill, backup, stamp, replacement=None):
+    with tempfile.TemporaryDirectory(dir=skill.parent) as tmp, ExitStack() as undo:
+        stage = Path(tmp)
+        if replacement is not None:
+            stage_skill(stage / "next", replacement)
+        (stage / "stamp").write_text(fingerprint(skill), encoding="ascii")
+        if backup.exists():
+            move(undo, backup, stage / "previous")
+            move(undo, stamp, stage / "old-stamp")
+        move(undo, stage / "stamp", stamp)
+        move(undo, skill, backup)
+        move(undo, stage / ("previous" if replacement is None else "next"), skill)
+        undo.pop_all()
 
-    project = Path(args.target).resolve()
-    target = project / ".agents" / "skills" / "bapo"
-    if not target.is_dir():
-        refuse(f"{target} does not exist — provision first with: bapo.py new {args.target}")
 
-    changed = differing_files(target)
-    if not args.force and changed:
-        recent = [
-            rel for rel in changed
-            if time.time() - (project / ".agents" / "skills" / "bapo" / rel).stat().st_mtime < 300
-        ]
-        if recent:
-            names = ", ".join(str(rel) for rel in recent[:3])
-            refuse(
-                f"{names} modified within the last 5 minutes — an agent session "
-                "may be mid-edit; pass --force to override"
-            )
+def validate(validator, changed):
+    if validator.is_file():
+        result = subprocess.run([sys.executable, str(validator)], cwd=validator.parent.parent)
+        if result.returncode:
+            state = ("Updated skill remains installed. Use rollback TARGET to restore the backup."
+                     if changed else "Skill unchanged.")
+            print(f"Contract validation failed. {state}", file=sys.stderr)
+            sys.exit(result.returncode)
 
-    flagged = local_customizations(target)
-    if flagged:
-        print("Local customizations detected (content the source lacks):")
-        for item in flagged:
-            print(f"  - {item}")
-        if not args.force:
-            refuse("overwriting would lose them; pass --force to overwrite deliberately")
-        print("--force given: they will be overwritten.")
 
-    if args.check:
-        print(f"Check only. {target} would be refreshed from {SOURCE_SKILL} ({version}).")
+def manage(args):
+    skill = args.skill
+    backup = skill.with_name(".bapo-prev")
+    if not skill.is_dir():
+        refuse(f"{skill} does not exist — provision first with: bapo.py new {args.target}")
+    actual = checksums(skill)
+    installed = read_manifest(skill)
+    if backup.is_symlink() or (backup.exists() and not backup.is_dir()):
+        refuse(f"unsafe backup at {backup}")
+    stamp = checked_path(skill.parent, ".bapo-prev.sha256")
+    trusted = (backup.exists() and (backup / "SKILL.md").is_file() and stamp.is_file()
+               and stamp.read_bytes() == fingerprint(backup).encode("ascii"))
+    if not trusted and (backup.exists() or stamp.exists()):
+        print("Backup missing, changed or unrecognized:", backup)
+        if args.command != "status":
+            refuse("preserve the previous backup and its checksum elsewhere before proceeding")
+    else:
+        print("Backup:", backup if trusted else "none")
+    if args.command != "status" and "SKILL.md" not in actual:
+        refuse("restore the missing SKILL.md before replacing this installation")
+    if installed:
+        print(f"Installed version: {installed['version']} ({installed['source_revision']})")
+    else:
+        print("Installed version: unknown (legacy or invalid manifest)")
+    if args.command == "rollback":
+        if not backup.exists():
+            refuse("no previous skill copy")
+        if not installed or installed["checksums"] != actual:
+            refuse("save local edits and restore the installed skill before rollback")
+        exchange(skill, backup, stamp)
+        print(f"Restored {skill}. Previous installation is now at {backup}.")
         return
 
-    backup = project / ".agents" / "skills" / ".bapo-prev"
-    if backup.exists():
-        shutil.rmtree(backup)
-    shutil.copytree(target, backup, ignore=IGNORE)
-    print(f"Previous skill copy backed up to {backup}.")
+    source = source_manifest()
+    print(f"Source version: {source['version']} ({source['source_revision']})")
+    dirty = bool(git("status", "--porcelain"))
+    if dirty:
+        print("Source has uncommitted changes.")
+    changes = differences(actual, source["checksums"])
+    edits = differences(actual, installed["checksums"]) if installed else changes
+    invalid = installed is None and (skill / MANIFEST).exists()
+    if invalid:
+        edits.append(MANIFEST)
+    if edits:
+        print("Local changes or unknown origin:", ", ".join(edits))
+    if changes:
+        print("Files to replace, add or remove:", ", ".join(changes))
+    changed = bool(changes or installed != source)
+    print("Update available." if changed else "Already up to date.")
+    if args.command == "status":
+        return
+    if not args.force:
+        if dirty:
+            refuse("source repository has uncommitted changes; review before using --force")
+        if edits:
+            recent = any(path.is_file() and time.time() - path.stat().st_mtime < 300
+                         for path in files(skill) if path.relative_to(skill).as_posix() in edits)
+            warning = " An agent may be mid-edit." if recent else ""
+            refuse(f"local changes or unknown baseline.{warning} Review before using --force")
+    validator = checked_path(args.project, "contract/scripts/validate.py")
+    if args.check:
+        print("Check only. Nothing was changed.")
+        return
+    if changed:
+        exchange(skill, backup, stamp, source)
+        print(f"Updated {skill}. Previous installation is now at {backup}.")
+    validate(validator, changed)
 
-    shutil.copytree(SOURCE_SKILL, target, dirs_exist_ok=True, ignore=IGNORE)
-    print(f"Updated {target} from the source repository ({version}).")
 
-    contract = target.parent.parent.parent / "contract"
-    validator = contract / "scripts" / "validate.py"
-    if validator.is_file():
-        result = subprocess.run(
-            [sys.executable, str(validator)],
-            cwd=contract, capture_output=True, text=True,
-        )
-        output = (result.stdout + result.stderr).strip()
-        print(f"Contract validator: {output.splitlines()[-1] if output else result.returncode}")
-
-
-def main() -> None:
+def main():
     parser = argparse.ArgumentParser(description=__doc__.strip())
-    sub = parser.add_subparsers(dest="command", required=True)
-
-    p_new = sub.add_parser("new", help="Provision a new project")
-    p_new.add_argument("target", help="New project directory to create")
-    p_new.add_argument("--dry-run", action="store_true", help="Print planned actions only")
-    p_new.set_defaults(func=cmd_new)
-
-    p_update = sub.add_parser("update", help="Refresh an existing project's skill copy")
-    p_update.add_argument("target", help="Provisioned project directory")
-    p_update.add_argument("--check", action="store_true", help="Report the plan; write nothing")
-    p_update.add_argument("--force", action="store_true", help="Overwrite local customizations")
-    p_update.set_defaults(func=cmd_update)
-
+    commands = parser.add_subparsers(dest="command", required=True)
+    for command, description in (
+        ("new", "Provision a project"),
+        ("status", "Show versions, file changes and backup availability"),
+        ("update", "Refresh an installed skill"),
+        ("rollback", "Swap the installed skill with the last backup"),
+    ):
+        sub = commands.add_parser(command, help=description)
+        sub.add_argument("target", help="Project directory")
+        if command == "new":
+            sub.add_argument("--dry-run", action="store_true", help="Show plan only")
+        if command == "update":
+            sub.add_argument("--check", action="store_true", help="Check without writing")
+            sub.add_argument("--force", action="store_true", help="Allow dirty source or local edits")
     args = parser.parse_args()
-    args.func(args)
+    try:
+        if Path(args.target).is_symlink():
+            refuse("target is a symbolic link")
+        args.project = Path(args.target).resolve()
+        for source in (SOURCE_SKILL, TEMPLATE_CONTRACT):
+            if source == args.project or source in args.project.parents:
+                refuse("target cannot be inside the source skill or template")
+        args.skill = checked_path(args.project, ".agents/skills/bapo")
+        if args.command in ("update", "rollback") and args.skill == SOURCE_SKILL:
+            refuse("cannot replace the source skill")
+        if args.command == "new":
+            cmd_new(args)
+        else:
+            manage(args)
+    except OSError as error:
+        sys.exit(f"Installation error: {error}")
 
 
 if __name__ == "__main__":
