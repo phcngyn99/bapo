@@ -47,6 +47,8 @@ Then tell your agent inside that project:
 
 You approve the decisions. Implementation needs separate authorization.
 
+[Try a pickup order example](docs/examples/pickup/README.md) · [Install or update locally](docs/guide.md#project-local-installation)
+
 ---
 
 ### 🧩 How BAPO connects the dots
