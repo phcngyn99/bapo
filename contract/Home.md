@@ -20,7 +20,7 @@ Read [[Product]] for the objective, users and intended outcome. Start with [[AGE
 
 ## How we work
 
-Discuss a concrete example, record the decision in its ID note, and follow related links. Existing source/rationale, exceptions and acceptance examples are retained. All notes remain readable as files outside Obsidian. Templates contain illustrative placeholders, not approved requirements.
+Discuss a concrete example, record the decision in its ID note, and follow related links. Existing source/rationale, exceptions and acceptance examples are retained. All notes remain readable as files outside Obsidian.
 
 Graph view shows note links. Use a local graph around a rule to inspect its references. Canvas provides a selected labeled map; it is not an exhaustive executable model. Changing terminology does not automatically rewrite prose or application code.
 
@@ -35,13 +35,16 @@ See the [BAPO skill](../.agents/skills/bapo/SKILL.md). [[AGENTS]] selects this w
 | Contract questions | Reviewed | [[RULE-001]] |
 | Decision questions | Reviewed | [[RULE-002]] |
 | Product framing and guidance | Deferred | Confirm the wording in [[Product]], [[RULE-003]] and [[RULE-004]] during the next owner review. Existing behavior remains unchanged. |
+| Dependency changes | Reviewed | [[RULE-005]] covers automatic review and preservation of unrelated decisions. |
+| Discovery modes | Reviewed | [[flows]] links all five proposed discovery flows and their acceptance examples. The fresh-session check covered [[FLOW-001]]. |
+| Conflicting decisions | Reviewed | [[RULE-007]] proposes how to handle conflicts in [[FLOW-004]] and [[FLOW-006]]. |
+| Installation and compatibility | Reviewed | [[FLOW-007]] and [[RULE-008]] describe project boundaries and tested legacy cases. |
+| Skill update recovery | Reviewed | [[Q-001]] resolved. [[RULE-006]] governs manual rollback within the proposed [[FLOW-002]]. |
 | Long-term usability | Deferred | Requires repeated observations across real changes and fresh sessions. |
 
 ## Current discovery handoff
 
-- Scope and next activity — Regression checks for contract answers, decision questions, help and sync. See [[rules]].
-- Outcome — Sufficiently understood for testing the existing behavior. The historical checks do not verify the current build.
-- Remaining gaps — The help and sync notes describe shipped behavior. Exact wording and the proposed user grouping still need owner review.
-- Resume when the owner reviews those descriptions or a new evaluation shows a discrepancy. Compare the affected note with the observed reply. Preserve unaffected decisions.
-
-Only genuine product notes count toward coverage. The remaining template examples in other folders and the illustrative Canvas do not establish product facts.
+- Scope and next activity — Compare the proposed conflict and compatibility rules with the recorded [evaluation results](../docs/eval/2026-12-16-contract-discovery.md).
+- Outcome — Sufficiently understood for regression testing. Coverage records what was examined. Each note owns its decision and delivery status.
+- Remaining gaps — The proposed flows, [[domain]] model, [[RULE-007]] and [[RULE-008]] still need owner review. Cross-model consistency and long-term usability remain unverified.
+- Resume on the next material change. Check its affected IDs under [[RULE-005]], preserve unaffected decisions and compare the fresh session with prior results.
