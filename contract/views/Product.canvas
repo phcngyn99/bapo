@@ -4,7 +4,7 @@
       "id": "0000000000000001",
       "type": "file",
       "file": "domain/ENT-001.md",
-      "x": 0,
+      "x": 900,
       "y": 0,
       "width": 360,
       "height": 260
@@ -12,7 +12,7 @@
     {
       "id": "0000000000000002",
       "type": "file",
-      "file": "rules/RULE-001.md",
+      "file": "rules/RULE-005.md",
       "x": 450,
       "y": 0,
       "width": 360,
@@ -22,7 +22,7 @@
       "id": "0000000000000003",
       "type": "file",
       "file": "flows/FLOW-001.md",
-      "x": 900,
+      "x": 0,
       "y": 0,
       "width": 360,
       "height": 260
@@ -31,6 +31,15 @@
       "id": "0000000000000004",
       "type": "file",
       "file": "questions/Q-001.md",
+      "x": 0,
+      "y": 350,
+      "width": 360,
+      "height": 260
+    },
+    {
+      "id": "0000000000000005",
+      "type": "file",
+      "file": "rules/RULE-006.md",
       "x": 450,
       "y": 350,
       "width": 360,
@@ -42,25 +51,25 @@
       "id": "0000000000000064",
       "fromNode": "0000000000000002",
       "toNode": "0000000000000001",
-      "fromSide": "bottom",
-      "toSide": "top",
+      "fromSide": "right",
+      "toSide": "left",
       "label": "applies to"
     },
     {
       "id": "0000000000000065",
       "fromNode": "0000000000000003",
       "toNode": "0000000000000002",
-      "fromSide": "bottom",
-      "toSide": "top",
+      "fromSide": "right",
+      "toSide": "left",
       "label": "follows"
     },
     {
       "id": "0000000000000066",
       "fromNode": "0000000000000004",
-      "toNode": "0000000000000002",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "clarifies"
+      "toNode": "0000000000000005",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "resolved by"
     }
   ]
 }
