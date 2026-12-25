@@ -141,6 +141,40 @@ class HookTests(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
 
+    def test_exit0_insertion_variants_preserve_user_bytes(self):
+        run_bapo("new", self.tmp)
+        for raw in (b"#!/bin/sh\necho hi\nexit 0",
+                    b"#!/bin/sh\necho hi\nexit 0\n\n",
+                    b"#!/bin/sh\necho hi\r\nexit 0\r\n"):
+            with self.subTest(raw=raw):
+                self.hook().write_bytes(raw)
+                self.module().provision_hook(self.tmp)
+                data = self.hook().read_bytes()
+                self.assertEqual(data.count(HOOK_START.encode()), 1)
+                self.assertEqual(data.replace(self.module().HOOK_BLOCK.encode(), b"", 1), raw)  # user bytes preserved exactly
+
+    def test_dead_exit_reported(self):
+        import contextlib
+        import io
+        run_bapo("new", self.tmp)
+        self.hook().write_text("#!/bin/sh\nexit 1\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.module().provision_hook(self.tmp)
+        self.assertIn("may never run", buf.getvalue())
+        self.assertEqual(self.hook().read_text().count(HOOK_START), 1)
+
+    def test_dry_run_reports_hooks_path_skip(self):
+        run_bapo("new", self.tmp)
+        subprocess.run(["git", "-C", str(self.tmp), "config", "core.hooksPath", "githooks"], check=True)
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.module().provision_hook(self.tmp, dry_run=True)
+        self.assertIn("core.hooksPath", buf.getvalue())
+        self.assertNotIn("Would install", buf.getvalue())
+
     def test_update_provisions_missing_hook(self):
         run_bapo("new", self.tmp)
         self.hook().unlink()

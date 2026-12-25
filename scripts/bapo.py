@@ -71,16 +71,16 @@ def hook_target(project):
 
 def provision_hook(project, dry_run=False):
     hook, reason = hook_target(project)
+    configured = subprocess.run(["git", "-C", str(project), "config", "core.hooksPath"],
+                                capture_output=True, text=True)
+    if configured.returncode == 0 and configured.stdout.strip():
+        print(f"core.hooksPath is set to '{configured.stdout.strip()}'; pre-commit hook not installed.")
+        return
     if hook is None:
         print(f"Pre-commit hook not installed: {reason}.")
         return
     if dry_run:
         print(f"Would install the pre-commit contract-validation hook at {hook}.")
-        return
-    configured = subprocess.run(["git", "-C", str(project), "config", "core.hooksPath"],
-                                capture_output=True, text=True)
-    if configured.returncode == 0 and configured.stdout.strip():
-        print(f"core.hooksPath is set to '{configured.stdout.strip()}'; pre-commit hook not installed.")
         return
     try:
         hook.parent.mkdir(parents=True, exist_ok=True)
@@ -101,8 +101,11 @@ def provision_hook(project, dry_run=False):
                 hook.write_bytes(data[:start] + HOOK_BLOCK_B + rest)
             else:
                 last = data.decode("utf-8", errors="replace").rstrip("\n").rsplit("\n", 1)[-1].strip()
-                if last == "exit 0":
-                    hook.write_bytes(data[:-len(b"exit 0\n")] + HOOK_BLOCK_B + b"exit 0\n")
+                idx = data.rfind(b"exit 0")
+                if last == "exit 0" and idx >= 0 and data[idx:].strip() == b"exit 0":
+                    # Slice at the actual offset: endings without a trailing newline,
+                    # with trailing blank lines or CRLF endings must survive untouched.
+                    hook.write_bytes(data[:idx] + HOOK_BLOCK_B + data[idx:])
                 else:
                     if last.startswith("exit "):
                         print(f"The hook ends with an unconditional '{last}'; the BAPO block is appended after it and may never run.")
