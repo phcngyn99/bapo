@@ -86,6 +86,44 @@ class DoctorTests(unittest.TestCase):
         self.assertLess(index.index("[[RULE-101]]"), index.index("## Questions"))  # family placement
         self.assertIn("rules.md", result.stdout)
 
+    def test_doctor_syncs_frontmatter_to_the_latest_body_record(self):
+        self.write_valid_rule("RULE-102", "Lagging fixture")
+        note = self.contract("rules/RULE-102.md")
+        text = note.read_text(encoding="utf-8")
+        note.write_text(text + "\nAmendment record:\nDelivery: implemented (live-verified 2026-12-25)\n",
+                        encoding="utf-8")
+        result = run_bapo("doctor", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        out = note.read_text(encoding="utf-8")
+        self.assertIn('delivery: "implemented"', out)  # frontmatter follows the latest record
+        body = out.split("---", 2)[2]
+        self.assertIn("Decision: approved\nDelivery: implemented", body)  # header line synced
+        self.assertIn("live-verified 2026-12-25", out)  # evidence untouched
+
+    def test_doctor_reports_conflict_without_body_records(self):
+        self.write_valid_rule("RULE-103", "Conflicting fixture")
+        note = self.contract("rules/RULE-103.md")
+        original = note.read_text(encoding="utf-8")
+        note.write_text(original.replace('delivery: "not checked"', 'delivery: "implemented"'),
+                        encoding="utf-8")
+        # the body still carries only its header Delivery: not checked — the sole record;
+        # fm vs sole record has no chronology to arbitrate -> report, change nothing
+        result = run_bapo("doctor", self.tmp)
+        self.assertIn("conflict", result.stdout.lower())
+        self.assertEqual(note.read_text(encoding="utf-8"),
+                         original.replace('delivery: "not checked"', 'delivery: "implemented"'))
+
+    def test_doctor_fixes_checked_wording(self):
+        self.write_valid_rule("RULE-104", "Wording fixture")
+        note = self.contract("rules/RULE-104.md")
+        note.write_text(note.read_text(encoding="utf-8") + "\nDelivery: CHECKED (live-verified 2026-12-23)\n",
+                        encoding="utf-8")
+        result = run_bapo("doctor", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        out = note.read_text(encoding="utf-8")
+        self.assertIn("Delivery: verified (live-verified 2026-12-23)", out)
+        self.assertNotIn("CHECKED", out)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -429,6 +429,89 @@ def frontmatter_props(path):
     return props
 
 
+KIND_TO_KEY = {"Decision": "decision", "Delivery": "delivery", "Status": "status"}
+KIND_VOCAB = {"decision": DECISIONS, "delivery": DELIVERIES, "status": STATUSES}
+ID_NOTE = re.compile(r"^(RULE|FLOW|TERM|ENT|REL|STATE|Q)-")
+NOTE_FOLDERS = ("rules", "flows", "terms", "domain", "questions")
+RECORD_LINE = re.compile(r"^\s*\*{0,2}(Decision(?: status)?|Delivery|Status):\s*(.+?)\*{0,2}\s*$")
+
+
+def kind_key(kind):
+    return KIND_TO_KEY["Decision" if kind.startswith("Decision") else kind]
+
+
+def normalize_wording(text):
+    """CHECKED is not legal vocabulary; its single legal synonym is verified."""
+    return re.sub(r"\bCHECKED\b", "verified", text)
+
+
+def repair_status(vault, repairs, reports):
+    for folder in NOTE_FOLDERS:
+        directory = vault / folder
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.md")):
+            if not ID_NOTE.match(path.stem):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if not text.startswith("---\n"):
+                continue  # no frontmatter: the frontmatter repair owns this note
+            lines = text.splitlines(keepends=True)
+            fm_end = next(i for i, line in enumerate(lines) if line.strip() == "---" and i > 0)
+            props = frontmatter_props(path)
+            records = [(m.group(1), i) for i, line in enumerate(lines)
+                       if i > fm_end and (m := RECORD_LINE.match(line))]
+            changed = False
+
+            # 1) wording normalization on every plain Delivery line (parenthetical kept)
+            for kind, i in records:
+                if kind == "Delivery" and "CHECKED" in lines[i]:
+                    lines[i] = normalize_wording(lines[i])
+                    changed = True
+                    repairs.append(f"{folder}/{path.stem}.md: delivery wording CHECKED -> verified")
+
+            # re-read payloads after wording normalization
+            payloads = {i: RECORD_LINE.match(lines[i]).group(2) for _, i in records}
+
+            # 2) sync per kind, latest record governs
+            for kind in ("Decision", "Delivery", "Status"):
+                key = kind_key(kind)
+                recs = [i for k, i in records if k == kind or
+                        (kind == "Decision" and k.startswith("Decision"))]
+                if not recs or key not in props:
+                    continue
+                values = [status_value(payloads[i], KIND_VOCAB[key]) for i in recs]
+                latest = values[-1]
+                fm_val = props.get(key)
+                if latest is None:
+                    if fm_val is not None:
+                        reports.append(f"{folder}/{path.stem}.md: {key} conflict — the body's latest "
+                                       f"{kind} record ({payloads[recs[-1]].strip()}) is not legal "
+                                       f"vocabulary; frontmatter says {fm_val!r}; left untouched")
+                    continue
+                if len(values) >= 2:
+                    if fm_val == latest:
+                        continue
+                    # frontmatter follows the note's own latest record
+                    for j in range(1, fm_end):
+                        if re.match(rf"^{key}:\s", lines[j]):
+                            lines[j] = f'{key}: "{latest}"\n'
+                            break
+                    first = lines[recs[0]]
+                    bold = "**" in first
+                    lines[recs[0]] = f"{'**' if bold else ''}{kind}: {latest}{'**' if bold else ''}\n"
+                    changed = True
+                    repairs.append(f"{folder}/{path.stem}.md: {key} synced to the body's latest "
+                                   f"record ({latest})")
+                elif fm_val is not None and fm_val != latest:
+                    reports.append(f"{folder}/{path.stem}.md: {key} conflict — frontmatter says "
+                                   f"{fm_val!r}, the body's only {kind} record says {latest!r}; "
+                                   f"no chronology to arbitrate; left untouched")
+
+            if changed:
+                path.write_text("".join(lines), encoding="utf-8")
+
+
 def cmd_doctor(args):
     vault = checked_path(args.project, "contract")
     validator = vault / "scripts" / "validate.py"
@@ -446,6 +529,7 @@ def cmd_doctor(args):
     repairs, reports = [], []
     repair_frontmatter(vault, repairs, reports)
     repair_index(vault, repairs, reports)
+    repair_status(vault, repairs, reports)
     final = run_validator()
     print("REPAIRED:" if repairs else "REPAIRED: nothing to repair mechanically")
     for line in repairs:
