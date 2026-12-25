@@ -1,4 +1,5 @@
 """Tests for the pre-commit contract-validation hook provisioned by scripts/bapo.py."""
+import importlib.util
 import shutil
 import subprocess
 import sys
@@ -36,6 +37,21 @@ class HookTests(unittest.TestCase):
         self.assertIn(HOOK_END, text)
         self.assertIn("#!/bin/sh", text)
         self.assertIn("contract/scripts/validate.py", text)
+
+    def module(self):
+        spec = importlib.util.spec_from_file_location("bapo", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_reprovision_replaces_block_in_place(self):
+        run_bapo("new", self.tmp)
+        before = self.hook().read_text()
+        self.module().provision_hook(self.tmp)
+        after = self.hook().read_text()
+        self.assertEqual(before, after)  # idempotent: identical bytes
+        self.assertEqual(after.count(HOOK_START), 1)
+        self.assertEqual(after.count(HOOK_END), 1)
 
 
 if __name__ == "__main__":
