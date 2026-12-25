@@ -33,6 +33,54 @@ this session does not ground the work.
 
 MARKER = "bapo/SKILL.md"
 
+HOOK_START = "# >>> bapo contract validation (managed block; replaced wholesale by bapo.py update) >>>"
+HOOK_END = "# <<< bapo contract validation <<<"
+HOOK_BLOCK = f"""{HOOK_START}
+if git diff --cached --name-only | grep -q '^contract/'; then
+  if [ -f contract/scripts/validate.py ]; then
+    python3 contract/scripts/validate.py || exit 1
+  else
+    echo "bapo: contract/scripts/validate.py not found; skipping contract validation" >&2
+  fi
+fi
+{HOOK_END}
+"""
+
+
+def provision_hook(project, dry_run=False):
+    if dry_run:
+        print("Would install the pre-commit contract-validation hook.")
+        return
+    if not (project / ".git").is_dir():
+        print("No git repository; pre-commit hook not installed.")
+        return
+    configured = subprocess.run(["git", "-C", str(project), "config", "core.hooksPath"],
+                                capture_output=True, text=True)
+    if configured.returncode == 0 and configured.stdout.strip():
+        print(f"core.hooksPath is set to '{configured.stdout.strip()}'; pre-commit hook not installed.")
+        return
+    hook = project / ".git" / "hooks" / "pre-commit"
+    try:
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        if hook.exists():
+            text = hook.read_text(encoding="utf-8")
+            start = text.find(HOOK_START)
+            if start >= 0:
+                end = text.find(HOOK_END, start)
+                if end < 0:
+                    print("Existing hook has an unterminated BAPO block; left untouched.")
+                    return
+                hook.write_text(text[:start] + HOOK_BLOCK + text[end + len(HOOK_END):], encoding="utf-8")
+            else:
+                hook.write_text(text.rstrip("\n") + "\n" + HOOK_BLOCK + "\n", encoding="utf-8")
+        else:
+            hook.write_text("#!/bin/sh\n" + HOOK_BLOCK + "\n", encoding="utf-8")
+            hook.chmod(0o755)
+    except OSError as error:
+        print(f"Pre-commit hook not installed: {error}")
+        return
+    print(f"Pre-commit hook installed at {hook}.")
+
 
 def refuse(reason: str) -> None:
     print(f"Refusing: {reason}", file=sys.stderr)
@@ -138,6 +186,7 @@ def cmd_new(args):
     if args.dry_run:
         print(f"Would create {contract} and {skill} ({manifest['version']})")
         print(f"Would update {pointer}" if append else f"Pointer already present in {pointer}")
+        provision_hook(project, dry_run=True)
         return
 
     project.mkdir(parents=True, exist_ok=True)
@@ -158,6 +207,7 @@ def cmd_new(args):
                 shutil.copymode(pointer, replacement)
             replacement.replace(pointer)
         undo.pop_all()
+    provision_hook(project)
     print(f"Created {contract} and {skill} ({manifest['version']}).")
     print("Next: validate with  python3 contract/scripts/validate.py")
 
