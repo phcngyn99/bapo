@@ -70,11 +70,11 @@ def provision_hook(project, dry_run=False):
                 if end < 0:
                     print("Existing hook has an unterminated BAPO block; left untouched.")
                     return
-                hook.write_text(text[:start] + HOOK_BLOCK + text[end + len(HOOK_END):], encoding="utf-8")
+                hook.write_text(text[:start] + HOOK_BLOCK + text[end + len(HOOK_END):].lstrip("\n"), encoding="utf-8")
             else:
-                hook.write_text(text.rstrip("\n") + "\n" + HOOK_BLOCK + "\n", encoding="utf-8")
+                hook.write_text(text.rstrip("\n") + "\n" + HOOK_BLOCK, encoding="utf-8")
         else:
-            hook.write_text("#!/bin/sh\n" + HOOK_BLOCK + "\n", encoding="utf-8")
+            hook.write_text("#!/bin/sh\n" + HOOK_BLOCK, encoding="utf-8")
             hook.chmod(0o755)
     except OSError as error:
         print(f"Pre-commit hook not installed: {error}")
