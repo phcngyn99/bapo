@@ -11,6 +11,12 @@ Throughout this skill, "same edit" means within the note's own single edit; "sam
 - Direct human edits are intended input that survive every sweep.
 - When more than one agent session may be writing to the contract, re-read a shared index (Home.md, values.yaml) immediately before each write to it — concurrent sessions have minted conflicting records in the window between a read and a write.
 
+## Create a note
+
+- A new ID note is created complete: flat YAML frontmatter (id, title, type, and decision; delivery or status as applicable) is written in the same edit as the body — a body-first note silently escapes the structural validator and every property view, and no later sweep can see what its body-only status claims.
+- The note's navigation index gains its entry in the same turn: rules.md for rules and questions, flows.md, domain.md, glossary.md. An unindexed note is invisible to a fresh agent navigating the indexes.
+- Frontmatter vocabularies are exact: decision proposed | approved | superseded; delivery not checked | missing | partial | implemented | verified; question status open | deferred | resolved; type term | entity | relationship | state | rule | flow | question.
+
 ## Rewrite an existing note
 
 - Authoring new wording for a rule does not make its note new: a note that already exists on disk is edited, not written, however much of its text changes.
@@ -21,6 +27,8 @@ Throughout this skill, "same edit" means within the note's own single edit; "sam
 
 - Keep the note's frontmatter status and its body status line in agreement at every write — a body saying approved over a frontmatter saying proposed is a defect.
 - This includes question notes: resolving, deferring, or reopening a question updates the frontmatter `status` and the body status line in the same edit — never one without the other — and both stay inside the legal question vocabulary (open, deferred, resolved).
+- Delivery obeys the same discipline: the frontmatter `delivery` value and the body `Delivery:` lines use the exact vocabulary (not checked | missing | partial | implemented | verified) — a local abbreviation such as `checked` in place of `verified` is a defect, not a dialect — and a migrated or header body line that disagrees with frontmatter is reconciled at the next edit of that note, not left as a standing contradiction.
+- When an amendment changes a rule's behavior, the same edit marks the prior evidence stale and sets delivery back to `not checked` until the change is reviewed — the note's most-verified history never keeps rating behavior the note no longer describes.
 - A body status line is the status word optionally followed by a prose qualifier after an em-dash or period (`Status: resolved — superseded, not answered`); an arrow (`->`) in a body status line denotes a transition whose final segment is read as the current status, so arrows are only for transitions between legal question statuses — a superseded question is recorded as resolved with a prose qualifier, never as `resolved -> superseded`.
 - When a question is resolved or superseded, its note gains a pointer in the same edit to whatever replaced it — another question, or the rule that settled it — and a resolution line must never keep asserting a definition that a later decision replaced.
 
