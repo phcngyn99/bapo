@@ -53,7 +53,7 @@ class DoctorTests(unittest.TestCase):
         self.assertIn('title: "Doctor fixture"', text)
         self.assertIn("**Status: APPROVED", text)  # body untouched below the added block
         self.assertIn("frontmatter added", result.stdout)  # the repair is reported
-        # exit stays nonzero here: the newly visible note still misses its index entry (Task 3)
+        # exit stays 0 only because Task 3's index repair lands in the same run
 
     def test_doctor_reports_underivable_frontmatter(self):
         self.contract("questions/Q-090.md").write_text(
@@ -151,6 +151,81 @@ class DoctorTests(unittest.TestCase):
         result = run_bapo("doctor", self.tmp)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("validator", result.stdout + result.stderr)
+
+    def test_doctor_preserves_header_rationale_when_syncing(self):
+        note = self.contract("rules/RULE-109.md")
+        note.write_text(
+            '---\nid: "RULE-109"\ntitle: "Rationale fixture"\ntype: "rule"\n'
+            'decision: "approved"\ndelivery: "not checked"\ntags: ["spec/rule"]\n---\n\n'
+            "# RULE-109 — Rationale fixture\n\n"
+            "Decision: approved — the owner chose this on 2026-12-25 after review\n"
+            "Delivery: not checked — postponed pending the test run\n\n"
+            "Amendment record:\n"
+            "Delivery: implemented (live-verified 2026-12-25)\n", encoding="utf-8")
+        result = run_bapo("doctor", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        body = note.read_text(encoding="utf-8").split("---", 2)[2]
+        self.assertIn("Decision: approved — the owner chose this on 2026-12-25 after review", body)
+        self.assertIn("Delivery: implemented — postponed pending the test run", body)
+        self.assertIn("live-verified 2026-12-25", body)
+
+    def test_doctor_ignores_indented_example_lines(self):
+        self.write_valid_rule("RULE-112", "Example-line fixture")
+        note = self.contract("rules/RULE-112.md")
+        original = note.read_text(encoding="utf-8")
+        note.write_text(original + "\nAcceptance examples:\n- Given x, when y:\n"
+                        "  Delivery: verified\n", encoding="utf-8")
+        result = run_bapo("doctor", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        out = note.read_text(encoding="utf-8")
+        self.assertIn('delivery: "not checked"', out)  # the indented line never drove the sync
+        self.assertNotIn('delivery: "verified"', out)
+
+    def test_doctor_survives_unclosed_frontmatter_and_reports_it(self):
+        self.contract("rules/RULE-113.md").write_text(
+            "---\nid: \"RULE-113\"\ntitle: \"Broken\"\n", encoding="utf-8")
+        self.write_valid_rule("RULE-114", "Healthy neighbour")
+        result = run_bapo("doctor", self.tmp)
+        self.assertIn("RULE-113", result.stdout)
+        self.assertIn("RULE-114", result.stdout)  # the wave continued past the broken file
+
+    def test_doctor_survives_unreadable_file(self):
+        self.contract("rules/RULE-115.md").write_bytes(b"\xff\xfe\x00bad")
+        self.write_valid_rule("RULE-116", "Healthy neighbour two")
+        result = run_bapo("doctor", self.tmp)
+        self.assertIn("RULE-115", result.stdout)
+        self.assertIn("RULE-116", result.stdout)
+
+    def test_doctor_drops_bom_and_adds_one_frontmatter(self):
+        self.contract("rules/RULE-117.md").write_text(
+            "﻿---\nid: \"RULE-117\"\ntitle: \"BOM fixture\"\ntype: \"rule\"\n"
+            'decision: "approved"\ndelivery: "not checked"\ntags: ["spec/rule"]\n---\n\n'
+            "# RULE-117 — BOM fixture\n", encoding="utf-8")
+        result = run_bapo("doctor", self.tmp)
+        text = self.contract("rules/RULE-117.md").read_text(encoding="utf-8")
+        self.assertFalse(text.startswith("﻿"))
+        self.assertEqual(text.count("id:"), 1)
+        self.assertIn("RULE-117", result.stdout)
+
+    def test_doctor_is_idempotent(self):
+        self.contract("rules/RULE-105.md").write_text(self.BODY_ONLY, encoding="utf-8")
+        first = run_bapo("doctor", self.tmp)
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        second = run_bapo("doctor", self.tmp)
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertIn("valid", second.stdout.lower())
+        self.assertNotIn("REPAIRED:", second.stdout)
+
+    def test_doctor_places_question_entries_in_the_questions_section(self):
+        self.contract("questions/Q-091.md").write_text(
+            "---\nid: \"Q-091\"\ntitle: \"Placed question\"\ntype: \"question\"\n"
+            'status: "open"\ntags: ["spec/question"]\n---\n\n'
+            "# Q-091 — Placed question\n\nStatus: open\n", encoding="utf-8")
+        result = run_bapo("doctor", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        index = (self.tmp / "contract" / "rules.md").read_text(encoding="utf-8")
+        self.assertIn("[[Q-091]] — Placed question", index)
+        self.assertGreater(index.index("[[Q-091]]"), index.index("## Questions"))
 
 
 if __name__ == "__main__":
