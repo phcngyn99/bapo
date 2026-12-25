@@ -2,7 +2,7 @@
 
 ## Current goal
 
-- None active. Completed goals are archived in .ignore/MEMORY-archive.md.
+- 2026-12-25 — Pre-commit contract-validation hook (worktree `.worktrees/bapo-hook`, branch `feature/bapo-pre-commit-hook`, design `docs/design/2026-12-25-bapo-pre-commit-hook.md`, plan `docs/plans/2026-12-25-bapo-pre-commit-hook.md`). Verifiable steps: (1) `python3 -m unittest discover -s tests` green with hook tests; (2) `python3 contract-template/scripts/validate.py` PASS; (3) a commit touching a broken `contract/` note is blocked by `.git/hooks/pre-commit`, a valid commit passes; (4) RULE-008 amended in `contract/` with hook provisioning + acceptance examples, `python3 contract/scripts/validate.py` PASS.
 
 ## Project context (retained 2026-12-16, owner-provided)
 
