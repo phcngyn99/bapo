@@ -285,6 +285,19 @@ def validate(validator, changed):
             sys.exit(result.returncode)
 
 
+def cmd_doctor(args):
+    validator = checked_path(args.project, "contract/scripts/validate.py")
+    if not validator.is_file():
+        refuse(f"no contract validator at {validator} — doctor has nothing to check against")
+    result = subprocess.run([sys.executable, str(validator)], cwd=validator.parent.parent,
+                            capture_output=True, text=True)
+    if result.returncode == 0:
+        print("Contract format is valid.")
+        return
+    print(result.stdout + result.stderr, file=sys.stderr)
+    sys.exit(1)
+
+
 def manage(args):
     skill = args.skill
     backup = skill.with_name(".bapo-prev")
@@ -364,6 +377,7 @@ def main():
         ("status", "Show versions, file changes and backup availability"),
         ("update", "Refresh an installed skill"),
         ("rollback", "Swap the installed skill with the last backup"),
+        ("doctor", "Repair mechanical contract-format defects"),
     ):
         sub = commands.add_parser(command, help=description)
         sub.add_argument("target", help="Project directory")
@@ -385,6 +399,8 @@ def main():
             refuse("cannot replace the source skill")
         if args.command == "new":
             cmd_new(args)
+        elif args.command == "doctor":
+            cmd_doctor(args)
         else:
             manage(args)
     except OSError as error:
