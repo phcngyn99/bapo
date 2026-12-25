@@ -72,7 +72,12 @@ def provision_hook(project, dry_run=False):
                     return
                 hook.write_text(text[:start] + HOOK_BLOCK + text[end + len(HOOK_END):].lstrip("\n"), encoding="utf-8")
             else:
-                hook.write_text(text.rstrip("\n") + "\n" + HOOK_BLOCK, encoding="utf-8")
+                lines = text.rstrip("\n").split("\n")
+                if lines and lines[-1].strip() == "exit 0":
+                    body = "\n".join(lines[:-1]) + "\n" + HOOK_BLOCK + "\n" + lines[-1] + "\n"
+                else:
+                    body = text.rstrip("\n") + "\n" + HOOK_BLOCK
+                hook.write_text(body, encoding="utf-8")
         else:
             hook.write_text("#!/bin/sh\n" + HOOK_BLOCK, encoding="utf-8")
             hook.chmod(0o755)

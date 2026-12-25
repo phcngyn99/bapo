@@ -53,6 +53,16 @@ class HookTests(unittest.TestCase):
         self.assertEqual(after.count(HOOK_START), 1)
         self.assertEqual(after.count(HOOK_END), 1)
 
+    def test_existing_hook_exit_zero_gets_block_before_it(self):
+        run_bapo("new", self.tmp)
+        self.hook().write_text("#!/bin/sh\necho user check\nexit 0\n")
+        self.module().provision_hook(self.tmp)
+        text = self.hook().read_text()
+        self.assertIn("echo user check", text)
+        self.assertEqual(text.count(HOOK_START), 1)
+        self.assertLess(text.index(HOOK_END), text.rindex("exit 0"))
+        self.assertTrue(text.endswith("exit 0\n"))
+
 
 if __name__ == "__main__":
     unittest.main()
