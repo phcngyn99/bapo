@@ -64,6 +64,13 @@ class TestStatusSync(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
+    def index(self, relpath, *stems):
+        """Register fixture notes in their navigation index (required since index completeness is validated)."""
+        path = self.vault / relpath
+        text = path.read_text(encoding="utf-8")
+        entries = "".join(f"\n- [[{stem}]] — fixture note" for stem in stems)
+        path.write_text(text + entries, encoding="utf-8")
+
     def test_question_frontmatter_lagging_body_fails(self):
         self.write(
             "questions/Q-090.md",
@@ -80,6 +87,7 @@ class TestStatusSync(unittest.TestCase):
             "rules/RULE-090.md",
             RULE.format(rid="RULE-090", fm_decision="approved", body_decision="approved (owner confirmed)"),
         )
+        self.index("rules.md", "RULE-090")
         result = self.run_validator()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -99,6 +107,7 @@ tags: ["spec/question"]
 Question: a question whose body carries no status line.
 """,
         )
+        self.index("rules.md", "Q-091")
         result = self.run_validator()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -162,6 +171,7 @@ Question: sample question text.
 Status: open. Affects: Q-001 -> Q-002
 """,
         )
+        self.index("rules.md", "Q-095")
         result = self.run_validator()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -184,6 +194,7 @@ Decision: approved
 Rule: a rule linking elsewhere whose alias mentions this note's ID.
 """,
         )
+        self.index("rules.md", "RULE-092")
         result = self.run_validator()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -223,6 +234,7 @@ Decision: approved
 Rule: a distinct note with an extending ID.
 """,
         )
+        self.index("rules.md", "RULE-092", "RULE-092b")
         result = self.run_validator()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -270,6 +282,7 @@ Decision: proposed
 Rule: the owning rule is proposed, so a pending marker is legitimate.
 """,
         )
+        self.index("rules.md", "RULE-091")
         self.write(
             "values.yaml",
             "grace_period_minutes: 15   # owning rule RULE-091 pending confirmation\n",
@@ -321,6 +334,7 @@ Rule: a rule whose body Related line links elsewhere, with an alias mentioning t
 Related: [[RULE-001|RULE-094 display]], [[RULE-001#RULE-094 anchor]], [[TERM-001]]
 """,
         )
+        self.index("rules.md", "RULE-094")
         result = self.run_validator()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -342,6 +356,7 @@ Decision: approved
 Rule: sample rule text.
 """,
         )
+        self.index("rules.md", "RULE-092")
         self.write(
             "values.yaml",
             "grace_period_minutes: 15   # supersedes the pending approach from RULE-092 (now approved)\n",
@@ -431,6 +446,7 @@ Question: sample question text.
 Status: open -> resolved
 """,
         )
+        self.index("rules.md", "Q-092")
         result = self.run_validator()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

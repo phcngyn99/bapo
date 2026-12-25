@@ -38,13 +38,13 @@ See the [BAPO skill](../.agents/skills/bapo/SKILL.md). [[AGENTS]] selects this w
 | Dependency changes | Reviewed | [[RULE-005]] covers automatic review and preservation of unrelated decisions. |
 | Discovery modes | Reviewed | [[flows]] links all five proposed discovery flows and their acceptance examples. The fresh-session check covered [[FLOW-001]]. |
 | Conflicting decisions | Reviewed | [[RULE-007]] proposes how to handle conflicts in [[FLOW-004]] and [[FLOW-006]]. |
-| Installation and compatibility | Reviewed | [[FLOW-007]] and [[RULE-008]] describe project boundaries and tested legacy cases. |
+| Installation and compatibility | Reviewed | [[FLOW-007]] and [[RULE-008]] describe project boundaries and tested legacy cases; the 2026-12-25 approved amendment adds pre-commit hook provisioning. |
 | Skill update recovery | Reviewed | [[Q-001]] resolved. [[RULE-006]] governs manual rollback within the proposed [[FLOW-002]]. |
 | Long-term usability | Deferred | Requires repeated observations across real changes and fresh sessions. |
 
 ## Current discovery handoff
 
-- Scope and next activity — Compare the proposed conflict and compatibility rules with the recorded [evaluation results](../docs/eval/2026-12-16-contract-discovery.md).
+- Scope and next activity — The 2026-12-25 owner-approved amendment to [[RULE-008]] (installer provisions a pre-commit contract-validation hook; scope, skips, idempotency and the `--no-verify` bypass are recorded in the note) is implemented on branch `feature/bapo-pre-commit-hook` (worktree `.worktrees/bapo-hook`); next activity: the review gate, then the merge decision.
 - Outcome — Sufficiently understood for regression testing. Coverage records what was examined. Each note owns its decision and delivery status.
-- Remaining gaps — The proposed flows, [[domain]] model, [[RULE-007]] and [[RULE-008]] still need owner review. Cross-model consistency and long-term usability remain unverified.
+- Remaining gaps — The proposed flows, [[domain]] model, [[RULE-007]] and the pre-amendment body of [[RULE-008]] still need owner review; the hook amendment is owner-approved, its delivery is implemented but not yet verified on an installed project. Cross-model consistency and long-term usability remain unverified.
 - Resume on the next material change. Check its affected IDs under [[RULE-005]], preserve unaffected decisions and compare the fresh session with prior results.

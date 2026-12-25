@@ -55,6 +55,8 @@ class TestExampleGuard(unittest.TestCase):
             text = note.read_text(encoding="utf-8")
             note.write_text(text.replace("example: true\n", ""), encoding="utf-8")
         (self.vault / "domain" / "ENT-090.md").write_text(REAL_NOTE, encoding="utf-8")
+        index = self.vault / "domain.md"
+        index.write_text(index.read_text(encoding="utf-8") + "\n- [[ENT-090]] — fixture note\n", encoding="utf-8")
         result = self.run_validator()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
