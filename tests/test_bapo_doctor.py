@@ -64,6 +64,28 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("underivable", result.stdout.lower())
         self.assertEqual(self.contract("questions/Q-090.md").read_text(encoding="utf-8"), original)
 
+    def write_valid_rule(self, stem, title):
+        self.contract(f"rules/{stem}.md").write_text(
+            f"---\n"
+            f'id: "{stem}"\n'
+            f'title: "{title}"\n'
+            f'type: "rule"\n'
+            f'decision: "approved"\n'
+            f'delivery: "not checked"\n'
+            f'tags: ["spec/rule"]\n'
+            f"---\n\n"
+            f"# {stem} — {title}\n\n"
+            f"Decision: approved\nDelivery: not checked\nRule: sample.\n", encoding="utf-8")
+
+    def test_doctor_adds_missing_index_entry_after_its_family(self):
+        self.write_valid_rule("RULE-101", "Indexed fixture")
+        result = run_bapo("doctor", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        index = (self.tmp / "contract" / "rules.md").read_text(encoding="utf-8")
+        self.assertIn("[[RULE-101]] — Indexed fixture", index)
+        self.assertLess(index.index("[[RULE-101]]"), index.index("## Questions"))  # family placement
+        self.assertIn("rules.md", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

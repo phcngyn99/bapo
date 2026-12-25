@@ -369,6 +369,66 @@ def repair_frontmatter(vault, repairs, reports):
             repairs.append(f"{folder}/{path.stem}.md: frontmatter added (derived from the note's own body lines)")
 
 
+def repair_index(vault, repairs, reports):
+    indexes = {"rules": "rules.md", "questions": "rules.md", "flows": "flows.md",
+               "terms": "glossary.md", "domain": "domain.md"}
+    for folder in ("rules", "flows", "terms", "domain", "questions"):
+        directory = vault / folder
+        if not directory.is_dir():
+            continue
+        index_name = indexes[folder]
+        index_path = vault / index_name
+        if not index_path.is_file():
+            reports.append(f"{index_name}: missing index file; cannot index {folder} notes")
+            continue
+        index_text = index_path.read_text(encoding="utf-8")
+        changed = False
+        for path in sorted(directory.glob("*.md")):
+            if not re.match(r"^(RULE|FLOW|TERM|ENT|REL|STATE|Q)-", path.stem):
+                continue
+            if f"[[{path.stem}" in index_text:
+                continue
+            props = frontmatter_props(path)
+            title = str(props.get("title", path.stem))
+            family = re.match(r"^([A-Z]+)-", path.stem).group(1)
+            lines = index_text.splitlines()
+            place = None
+            for i, line in enumerate(lines):
+                if re.match(rf"^-\s+\[\[{family}-", line):
+                    place = i
+            entry = f"- [[{path.stem}]] — {title}"
+            if place is None:
+                lines.append(entry)
+            else:
+                lines.insert(place + 1, entry)
+            index_text = "\n".join(lines) + "\n"
+            changed = True
+            repairs.append(f"{index_name}: indexed {path.stem} after its {family} family")
+        if changed:
+            index_path.write_text(index_text, encoding="utf-8")
+
+
+def frontmatter_props(path):
+    """Read the flat frontmatter of a note with a tolerant line parser (no YAML dependency)."""
+    try:
+        block = path.read_text(encoding="utf-8").split("---\n", 2)[1]
+    except (IndexError, OSError, UnicodeDecodeError):
+        return {}
+    props = {}
+    for line in block.splitlines():
+        m = re.match(r"^(\w+):\s*(.*)$", line)
+        if not m:
+            continue
+        key, raw = m.group(1), m.group(2).strip()
+        if raw.startswith("[") and raw.endswith("]"):
+            props[key] = [v.strip().strip("\"'") for v in raw[1:-1].split(",") if v.strip()]
+        elif len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
+            props[key] = raw[1:-1]
+        else:
+            props[key] = raw
+    return props
+
+
 def cmd_doctor(args):
     vault = checked_path(args.project, "contract")
     validator = vault / "scripts" / "validate.py"
@@ -385,6 +445,7 @@ def cmd_doctor(args):
         return
     repairs, reports = [], []
     repair_frontmatter(vault, repairs, reports)
+    repair_index(vault, repairs, reports)
     final = run_validator()
     print("REPAIRED:" if repairs else "REPAIRED: nothing to repair mechanically")
     for line in repairs:
