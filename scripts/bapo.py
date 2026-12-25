@@ -285,6 +285,321 @@ def validate(validator, changed):
             sys.exit(result.returncode)
 
 
+DECISIONS = ("proposed", "approved", "superseded")
+DELIVERIES = ("not checked", "missing", "partial", "implemented", "verified")
+STATUSES = ("open", "deferred", "resolved")
+NOTE_TYPES = {"rules": "rule", "flows": "flow", "terms": "term", "questions": "question",
+              "ENT": "entity", "REL": "relationship", "STATE": "state"}
+
+
+def note_type(folder, stem):
+    if folder in NOTE_TYPES:
+        return NOTE_TYPES[folder]
+    return NOTE_TYPES.get(stem.split("-", 1)[0])
+
+
+def status_value(raw, vocabulary):
+    """Extract the current value from a status-line payload; None when unknown."""
+    value = raw.strip()
+    if "->" in value:
+        value = value.split("->")[-1]
+    value = value.split("—")[0].split("–")[0].split("(")[0].split(";")[0]
+    for sep in (". ", ".\t"):
+        if sep in value:
+            value = value.split(sep)[0]
+    value = value.strip().rstrip(".").strip().lower()
+    return value if value in vocabulary else None
+
+
+def body_records(text):
+    """All column-0 plain-or-bold status lines of the body, in order: (kind, raw payload)."""
+    found = []
+    for line in text.splitlines():
+        m = re.match(r"^\*{0,2}(Decision(?: status)?|Delivery|Status):\s*(.+?)\*{0,2}\s*$", line)
+        if m:
+            found.append((m.group(1), m.group(2)))
+    return found
+
+
+def value_token_pattern(vocabulary):
+    """Regex matching a vocabulary value at a payload's start, longest first."""
+    alts = "|".join(re.escape(v) for v in sorted(vocabulary, key=len, reverse=True))
+    return re.compile(rf"({alts})\b(.*)$", re.IGNORECASE)
+
+
+def derive_frontmatter(folder, stem, text, repairs, reports):
+    """Return frontmatter text for a body-only note, or None when underivable."""
+    kind = note_type(folder, stem)
+    if kind is None:
+        reports.append(f"{folder}/{stem}.md: unknown note-type folder; frontmatter underivable")
+        return None
+    heading = re.search(rf"^# {re.escape(stem)}\s+[—–-]\s+(.+)$", text, re.M)
+    title = heading.group(1).strip() if heading else stem
+    fields = [f"id: {json.dumps(stem)}", f"title: {json.dumps(title)}", f"type: {json.dumps(kind)}"]
+    records = body_records(text)
+    decisions = [status_value(v, DECISIONS) for k, v in records
+                 if k == "Decision" or (k == "Status" and kind != "question")]
+    deliveries = [status_value(v, DELIVERIES) for k, v in records if k == "Delivery"]
+    statuses = [status_value(v, STATUSES) for k, v in records if k == "Status" and kind == "question"]
+    if kind == "question":
+        if not statuses or statuses[-1] is None:
+            reports.append(f"{folder}/{stem}.md: question status underivable from the body; nothing written")
+            return None
+        fields.append(f"status: {json.dumps(statuses[-1])}")
+    else:
+        if not decisions or decisions[-1] is None:
+            reports.append(f"{folder}/{stem}.md: decision underivable from the body; nothing written")
+            return None
+        fields.append(f"decision: {json.dumps(decisions[-1])}")
+        if deliveries and deliveries[-1]:
+            fields.append(f"delivery: {json.dumps(deliveries[-1])}")
+    fields.append(f'tags: ["spec/{kind}"]')
+    return "---\n" + "\n".join(fields) + "\n---\n\n"
+
+
+def repair_frontmatter(vault, repairs, reports):
+    for folder in NOTE_FOLDERS:
+        directory = vault / folder
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.md")):
+            if not ID_NOTE.match(path.stem):
+                continue
+            if path.is_symlink():
+                reports.append(f"{folder}/{path.stem}.md: symlink; skipped")
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                reports.append(f"{folder}/{path.stem}.md: unreadable ({exc}); skipped")
+                continue
+            if text.startswith("---\n"):
+                continue
+            note = ""
+            if text.startswith("\ufeff"):
+                text = text[1:]  # a BOM hides the frontmatter block from every reader
+                note = " (BOM dropped)"
+                if text.startswith("---\n"):
+                    path.write_text(text, encoding="utf-8")
+                    repairs.append(f"{folder}/{path.stem}.md: BOM dropped; frontmatter intact")
+                    continue
+            frontmatter = derive_frontmatter(folder, path.stem, text, repairs, reports)
+            if frontmatter is None:
+                continue
+            path.write_text(frontmatter + text, encoding="utf-8")
+            repairs.append(f"{folder}/{path.stem}.md: frontmatter added "
+                           f"(derived from the note's own body lines){note}")
+
+
+def repair_index(vault, repairs, reports):
+    for folder in NOTE_FOLDERS:
+        directory = vault / folder
+        if not directory.is_dir():
+            continue
+        index_name = INDEX_FILES[folder]
+        index_path = vault / index_name
+        if not index_path.is_file():
+            reports.append(f"{index_name}: missing index file; cannot index {folder} notes")
+            continue
+        try:
+            index_text = index_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            reports.append(f"{index_name}: unreadable ({exc}); skipped")
+            continue
+        changed = False
+        for path in sorted(directory.glob("*.md")):
+            if not ID_NOTE.match(path.stem):
+                continue
+            if f"[[{path.stem}" in index_text:
+                continue
+            props = frontmatter_props(path)
+            title = str(props.get("title", path.stem))
+            family = re.match(r"^([A-Z]+)-", path.stem).group(1)
+            lines = index_text.splitlines()
+            place = None
+            for i, line in enumerate(lines):
+                if re.match(rf"^-\s+\[\[{family}-", line):
+                    place = i
+            entry = f"- [[{path.stem}]] — {title}"
+            if place is None:
+                lines.append(entry)
+                reports.append(f"{index_name}: no {family}- family section found; "
+                               f"{path.stem} appended at end of file")
+            else:
+                lines.insert(place + 1, entry)
+            index_text = "\n".join(lines) + "\n"
+            changed = True
+            repairs.append(f"{index_name}: indexed {path.stem} after its {family} family")
+        if changed:
+            index_path.write_text(index_text, encoding="utf-8")
+
+
+def frontmatter_props(path):
+    """Read the flat frontmatter of a note with a tolerant line parser (no YAML dependency)."""
+    try:
+        block = path.read_text(encoding="utf-8").split("---\n", 2)[1]
+    except (IndexError, OSError, UnicodeDecodeError):
+        return {}
+    props = {}
+    for line in block.splitlines():
+        m = re.match(r"^(\w+):\s*(.*)$", line)
+        if not m:
+            continue
+        key, raw = m.group(1), m.group(2).strip()
+        if raw.startswith("[") and raw.endswith("]"):
+            props[key] = [v.strip().strip("\"'") for v in raw[1:-1].split(",") if v.strip()]
+        elif len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
+            props[key] = raw[1:-1]
+        else:
+            props[key] = raw
+    return props
+
+
+KIND_TO_KEY = {"Decision": "decision", "Delivery": "delivery", "Status": "status"}
+KIND_VOCAB = {"decision": DECISIONS, "delivery": DELIVERIES, "status": STATUSES}
+ID_NOTE = re.compile(r"^(RULE|FLOW|TERM|ENT|REL|STATE|Q)-")
+NOTE_FOLDERS = ("rules", "flows", "terms", "domain", "questions")
+INDEX_FILES = {"rules": "rules.md", "questions": "rules.md", "flows": "flows.md",
+               "terms": "glossary.md", "domain": "domain.md"}
+RECORD_LINE = re.compile(
+    r"^(\*{0,2})(Decision(?: status)?|Delivery|Status):\s*(.+?)(\*{0,2})\s*$")
+
+
+def kind_key(kind):
+    return KIND_TO_KEY["Decision" if kind.startswith("Decision") else kind]
+
+
+def normalize_wording(payload):
+    """CHECKED is not legal vocabulary; its single legal synonym is verified.
+
+    Applies to the uppercase token anywhere and a leading bare checked value;
+    the word inside "not checked" is never touched (the anchor is payload start).
+    """
+    payload = re.sub(r"\bCHECKED\b", "verified", payload)
+    return re.sub(r"^checked\b", "verified", payload, flags=re.IGNORECASE)
+
+
+def repair_status(vault, repairs, reports):
+    for folder in NOTE_FOLDERS:
+        directory = vault / folder
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.md")):
+            if not ID_NOTE.match(path.stem):
+                continue
+            if path.is_symlink():
+                reports.append(f"{folder}/{path.stem}.md: symlink; skipped")
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                reports.append(f"{folder}/{path.stem}.md: unreadable ({exc}); skipped")
+                continue
+            if not text.startswith("---\n"):
+                continue  # no frontmatter: the frontmatter repair owns this note
+            lines = text.splitlines(keepends=True)
+            fm_end = next((i for i, line in enumerate(lines)
+                           if line.strip() == "---" and i > 0), None)
+            if fm_end is None:
+                reports.append(f"{folder}/{path.stem}.md: unclosed frontmatter block; skipped")
+                continue
+            props = frontmatter_props(path)
+            records = [(m.group(2), i) for i, line in enumerate(lines)
+                       if i > fm_end and (m := RECORD_LINE.match(line))]
+            changed = False
+
+            # 1) wording normalization on every column-0 Delivery line (suffix preserved)
+            for kind, i in records:
+                if kind != "Delivery":
+                    continue
+                m = RECORD_LINE.match(lines[i])
+                fixed = normalize_wording(m.group(3))
+                if fixed != m.group(3):
+                    lines[i] = lines[i][:m.start(3)] + fixed + lines[i][m.end(3):]
+                    changed = True
+                    repairs.append(f"{folder}/{path.stem}.md: delivery wording CHECKED -> verified")
+
+            # re-read payloads after wording normalization
+            payloads = {i: RECORD_LINE.match(lines[i]).group(3) for _, i in records}
+
+            # 2) sync per kind, latest record governs
+            for kind in ("Decision", "Delivery", "Status"):
+                key = kind_key(kind)
+                recs = [i for k, i in records if k == kind or
+                        (kind == "Decision" and k.startswith("Decision"))]
+                if not recs or key not in props:
+                    continue
+                values = [status_value(payloads[i], KIND_VOCAB[key]) for i in recs]
+                latest = values[-1]
+                fm_val = props.get(key)
+                if latest is None:
+                    if fm_val is not None:
+                        reports.append(f"{folder}/{path.stem}.md: {key} conflict — the body's latest "
+                                       f"{kind} record ({payloads[recs[-1]].strip()}) is not legal "
+                                       f"vocabulary; frontmatter says {fm_val!r}; left untouched")
+                    continue
+                if len(values) >= 2:
+                    if fm_val == latest:
+                        continue
+                    # frontmatter follows the note's own latest record
+                    for j in range(1, fm_end):
+                        if re.match(rf"^{key}:\s", lines[j]):
+                            lines[j] = f'{key}: "{latest}"\n'
+                            break
+                    m = RECORD_LINE.match(lines[recs[0]])
+                    swap = value_token_pattern(KIND_VOCAB[key])
+                    replaced = swap.match(payloads[recs[0]])
+                    if replaced:
+                        # replace only the value token; rationale/evidence text survives
+                        new_payload = latest + replaced.group(2)
+                        lines[recs[0]] = (lines[recs[0]][:m.start(3)] + new_payload
+                                          + lines[recs[0]][m.end(3):])
+                        changed = True
+                        repairs.append(f"{folder}/{path.stem}.md: {key} synced to the body's "
+                                       f"latest record ({latest})")
+                    else:
+                        reports.append(f"{folder}/{path.stem}.md: {key} header does not start with "
+                                       f"a legal value; left untouched for manual repair")
+                elif fm_val is not None and fm_val != latest:
+                    reports.append(f"{folder}/{path.stem}.md: {key} conflict — frontmatter says "
+                                   f"{fm_val!r}, the body's only {kind} record says {latest!r}; "
+                                   f"no chronology to arbitrate; left untouched")
+
+            if changed:
+                path.write_text("".join(lines), encoding="utf-8")
+
+
+def cmd_doctor(args):
+    vault = checked_path(args.project, "contract")
+    validator = vault / "scripts" / "validate.py"
+    if not validator.is_file():
+        refuse(f"no contract validator at {validator} — doctor has nothing to check against")
+
+    def run_validator():
+        return subprocess.run([sys.executable, str(validator)], cwd=vault,
+                              capture_output=True, text=True)
+
+    first = run_validator()
+    if first.returncode == 0:
+        print("Contract format is valid.")
+        return
+    repairs, reports = [], []
+    repair_frontmatter(vault, repairs, reports)
+    repair_index(vault, repairs, reports)
+    repair_status(vault, repairs, reports)
+    final = run_validator()
+    print("REPAIRED:" if repairs else "REPAIRED: nothing to repair mechanically")
+    for line in repairs:
+        print(f"  {line}")
+    print("REPORTED:" if reports else "REPORTED: nothing")
+    for line in reports:
+        print(f"  {line}")
+    if final.returncode != 0:
+        print("Validator still failing after doctor:", file=sys.stderr)
+        print(final.stdout + final.stderr, file=sys.stderr)
+        sys.exit(1)
+
+
 def manage(args):
     skill = args.skill
     backup = skill.with_name(".bapo-prev")
@@ -364,6 +679,7 @@ def main():
         ("status", "Show versions, file changes and backup availability"),
         ("update", "Refresh an installed skill"),
         ("rollback", "Swap the installed skill with the last backup"),
+        ("doctor", "Repair mechanical contract-format defects"),
     ):
         sub = commands.add_parser(command, help=description)
         sub.add_argument("target", help="Project directory")
@@ -385,6 +701,8 @@ def main():
             refuse("cannot replace the source skill")
         if args.command == "new":
             cmd_new(args)
+        elif args.command == "doctor":
+            cmd_doctor(args)
         else:
             manage(args)
     except OSError as error:
