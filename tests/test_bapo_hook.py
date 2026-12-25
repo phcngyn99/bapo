@@ -63,6 +63,90 @@ class HookTests(unittest.TestCase):
         self.assertLess(text.index(HOOK_END), text.rindex("exit 0"))
         self.assertTrue(text.endswith("exit 0\n"))
 
+    def test_no_git_repo_skips_hook(self):
+        shutil.rmtree(self.tmp / ".git")
+        result = run_bapo("new", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.hook().exists())
+        self.assertIn("No git repository", result.stdout)
+
+    def test_custom_hooks_path_skips_hook(self):
+        subprocess.run(["git", "-C", str(self.tmp), "config", "core.hooksPath", "githooks"], check=True)
+        result = run_bapo("new", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.hook().exists())
+        self.assertIn("core.hooksPath", result.stdout)
+
+    def commit(self, *paths, message="t"):
+        subprocess.run(["git", "-C", str(self.tmp), "add", *paths], check=True)
+        return subprocess.run(["git", "-C", str(self.tmp), "-c", "user.name=t", "-c",
+                               "user.email=t@example.com", "commit", "-m", message],
+                              capture_output=True, text=True)
+
+    def test_commit_with_broken_contract_blocked(self):
+        run_bapo("new", self.tmp)
+        note = self.tmp / "contract" / "rules" / "RULE-001.md"
+        note.write_text("# RULE-001 — Body only\n\nDecision: approved\n")  # frontmatter removed
+        result = self.commit("contract/rules/RULE-001.md")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_commit_with_valid_contract_passes(self):
+        run_bapo("new", self.tmp)
+        note = self.tmp / "contract" / "rules" / "RULE-001.md"
+        note.write_text(note.read_text() + "\n")  # harmless whitespace edit
+        result = self.commit("contract/rules/RULE-001.md")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_commit_outside_contract_unaffected(self):
+        run_bapo("new", self.tmp)
+        note = self.tmp / "contract" / "rules" / "RULE-001.md"
+        note.write_text("# RULE-001 — Body only\n\nDecision: approved\n")  # broken, but not staged
+        scratch = self.tmp / "scratch.txt"
+        scratch.write_text("hello\n")
+        result = self.commit("scratch.txt")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_deleted_contract_note_triggers_validation(self):
+        run_bapo("new", self.tmp)
+        for note in (self.tmp / "contract").rglob("*.md"):  # replace template examples first
+            text = note.read_text(encoding="utf-8")
+            if "example: true" in text:
+                note.write_text(text.replace("example: true\n", ""), encoding="utf-8")
+        extra = self.tmp / "contract" / "rules" / "RULE-005.md"
+        extra.write_text(
+            "---\n"
+            'id: "RULE-005"\n'
+            'title: "Fixture rule"\n'
+            'type: "rule"\n'
+            'decision: "approved"\n'
+            'delivery: "not checked"\n'
+            'tags: ["spec/rule"]\n'
+            "---\n\n"
+            "# RULE-005 — Fixture rule\n\n"
+            "Decision: approved\n"
+            "Delivery: not checked\n"
+            "Rule: a second rule so a deletion can be staged.\n"
+        )
+        index = self.tmp / "contract" / "rules.md"
+        index.write_text(index.read_text() + "\n- [[RULE-005]] — fixture note\n")
+        self.commit(".", message="init")  # track everything so git rm applies
+        # Break a DIFFERENT note so the post-deletion tree has a real defect to catch.
+        other = self.tmp / "contract" / "rules" / "RULE-001.md"
+        other.write_text("# RULE-001 — Body only\n\nDecision: approved\n")
+        subprocess.run(["git", "-C", str(self.tmp), "rm", "-q", "contract/rules/RULE-005.md"], check=True)
+        result = subprocess.run(["git", "-C", str(self.tmp), "-c", "user.name=t", "-c",
+                                 "user.email=t@example.com", "commit", "-m", "delete"],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_update_provisions_missing_hook(self):
+        run_bapo("new", self.tmp)
+        self.hook().unlink()
+        # --force: the source checkout may legitimately carry uncommitted test work.
+        result = run_bapo("update", self.tmp, "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.hook().is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

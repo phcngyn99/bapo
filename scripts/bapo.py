@@ -316,6 +316,8 @@ def manage(args):
     if args.check:
         print("Check only. Nothing was changed.")
         return
+    if args.command == "update":
+        provision_hook(args.project)
     if changed:
         exchange(skill, backup, stamp, source)
         print(f"Updated {skill}. Previous installation is now at {backup}.")
