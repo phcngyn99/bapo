@@ -21,7 +21,7 @@ Auto-repairs only unambiguous defects:
 
 - A missing frontmatter on an ID note, when the body carries its own status/delivery lines — id/title/type derived from the filename, the note-type folder and those body lines; the body is never rewritten below the status lines.
 - A missing navigation-index entry for an existing ID note, appended with the note's real frontmatter title.
-- A body status/delivery line that disagrees with frontmatter, when the body line is the migrated header form (a plain `Decision:`/`Delivery:`/`Status:` line) — brought to the frontmatter value with the body's evidence untouched.
+- Refinement (proposed, agent inference 2026-12-25 — the owner's free-text answer did not resolve the direction; flagged for confirmation at review): status disagreements between frontmatter and the body resolve by the note's own latest record — the last plain `Decision:`/`Delivery:`/`Status:` line in the body (chronological amendments; an arrow's final segment) is the note's current word, and frontmatter plus a stale migrated header line are synced to it while per-amendment lines keep their historical text. Any disagreement the latest record cannot settle (no body status lines beyond the header, or an unknown latest value) is reported, never repaired.
 - A non-vocabulary status/delivery wording that has exactly one legal synonym (`CHECKED` → `verified`).
 
 Reports without repairing anything:
