@@ -124,6 +124,34 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("Delivery: verified (live-verified 2026-12-23)", out)
         self.assertNotIn("CHECKED", out)
 
+    def test_doctor_repair_wave_leaves_validator_green(self):
+        # all four defect classes at once, the leather-nesting shape
+        self.contract("rules/RULE-105.md").write_text(self.BODY_ONLY, encoding="utf-8")
+        self.write_valid_rule("RULE-106", "Unindexed fixture")
+        self.write_valid_rule("RULE-107", "Lagging fixture")
+        self.contract("rules/RULE-107.md").write_text(
+            self.contract("rules/RULE-107.md").read_text(encoding="utf-8")
+            + "\nAmendment record:\nDelivery: implemented (live-verified 2026-12-25)\n",
+            encoding="utf-8")
+        self.write_valid_rule("RULE-108", "Wording fixture")
+        self.contract("rules/RULE-108.md").write_text(
+            self.contract("rules/RULE-108.md").read_text(encoding="utf-8")
+            + "\nDelivery: CHECKED (live-verified 2026-12-23)\n", encoding="utf-8")
+        result = run_bapo("doctor", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("REPAIRED", result.stdout)
+        for stem in ("RULE-105", "RULE-106", "RULE-107", "RULE-108"):
+            self.assertIn(stem, result.stdout)  # every repair names its file
+        check = subprocess.run([sys.executable, str(self.contract("scripts/validate.py"))],
+                               capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)  # validator green after
+
+    def test_doctor_without_validator_reports_and_exits_nonzero(self):
+        shutil.rmtree(self.contract("scripts"))
+        result = run_bapo("doctor", self.tmp)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("validator", result.stdout + result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
