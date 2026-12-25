@@ -50,7 +50,8 @@ This folder is the shared product specification for humans and AI agents. The ow
 
 ## Values and adoption
 
-- Each TERM/ENT/REL/STATE/RULE/FLOW/Q has one Markdown note named with its stable ID. Use flat YAML frontmatter for id, title, type, decision, delivery, status and related links as applicable. The body owns complete conditions, exceptions, examples and evidence. Do not treat a graph edge as a complete business rule.
+- Each TERM/ENT/REL/STATE/RULE/FLOW/Q has one Markdown note named with its stable ID. Use flat YAML frontmatter for id, title, type, decision, delivery, status and related links as applicable. The body owns complete conditions, exceptions, examples and evidence. Do not treat a graph edge as a complete business rule. Every ID note carries its frontmatter from birth — a note created body-first escapes the validator and every property view, and its status claims become invisible.
+- A new note's entry lands in its navigation index (rules.md, flows.md, domain.md, glossary.md) in the same turn as the note; an unindexed note is invisible to a fresh agent.
 - Use quoted wikilinks in related properties and wikilinks in prose. Link by stable filename; use display aliases only for readability. A term rename does not change its ID. Shared term/value substitution is not automatic.
 - Edit authoritative notes directly. Do not duplicate definitions in indexes, Bases or Canvas. Bases are views of note properties; Canvas file nodes reference notes. Drawings explain the specification and cannot override text.
 - glossary.yaml is a compatibility pointer only. values.yaml owns shared confirmed values; never infer values from examples. Root indexes preserve older entry points but are not parallel specifications.
@@ -61,7 +62,7 @@ This folder is the shared product specification for humans and AI agents. The ow
 ## Obsidian and verification
 
 - Open this folder as a vault. No community plugins, Sync or Publish are required. Agents can read and edit the same files without Obsidian running.
-- Run `python3 scripts/validate.py` from this folder after structural edits (requires Ruby with its standard YAML library). Validate unique IDs, YAML properties, internal links and Canvas file/edge targets. This validates document structure, not business correctness or product behavior.
+- Run `python3 scripts/validate.py` from this folder after structural edits (requires Ruby with its standard YAML library). Validate unique IDs, YAML properties, internal links and Canvas file/edge targets — plus frontmatter presence and the type vocabulary on every ID note, body delivery values, and index completeness. This validates document structure, not business correctness or product behavior.
 - Read Home.md for navigation. Inspect local graph for selected notes; a global graph is navigation, not a state machine or cardinality model.
 - Flat properties are intentional; use body text for detailed acceptance examples. A decision remains approved/proposed/superseded independently from delivery. Questions use status open/deferred/resolved.
 
