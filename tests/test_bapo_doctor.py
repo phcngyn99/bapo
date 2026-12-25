@@ -34,6 +34,35 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("valid", result.stdout.lower())
 
+    BODY_ONLY = (
+        "# RULE-100 — Doctor fixture\n\n"
+        "**Status: APPROVED (owner, 2026-12-25).**\n"
+        "**Delivery: implemented.**\n"
+        "Rule: sample text.\n"
+    )
+
+    def test_doctor_adds_derived_frontmatter(self):
+        self.contract("rules/RULE-100.md").write_text(self.BODY_ONLY, encoding="utf-8")
+        result = run_bapo("doctor", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = self.contract("rules/RULE-100.md").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("---\n"))
+        self.assertIn('id: "RULE-100"', text)
+        self.assertIn('type: "rule"', text)
+        self.assertIn('decision: "approved"', text)
+        self.assertIn('delivery: "implemented"', text)
+        self.assertIn('title: "Doctor fixture"', text)
+        self.assertIn("**Status: APPROVED", text)  # body untouched below the added block
+
+    def test_doctor_reports_underivable_frontmatter(self):
+        self.contract("questions/Q-090.md").write_text(
+            "# Q-090 — Underivable\n\nA question note with no status line anywhere.\n", encoding="utf-8")
+        original = self.contract("questions/Q-090.md").read_text(encoding="utf-8")
+        result = run_bapo("doctor", self.tmp)
+        self.assertNotEqual(result.returncode, 0)  # validator still fails: no frontmatter
+        self.assertIn("underivable", result.stdout.lower())
+        self.assertEqual(self.contract("questions/Q-090.md").read_text(encoding="utf-8"), original)
+
 
 if __name__ == "__main__":
     unittest.main()

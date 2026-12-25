@@ -285,17 +285,116 @@ def validate(validator, changed):
             sys.exit(result.returncode)
 
 
+DECISIONS = ("proposed", "approved", "superseded")
+DELIVERIES = ("not checked", "missing", "partial", "implemented", "verified")
+STATUSES = ("open", "deferred", "resolved")
+NOTE_TYPES = {"rules": "rule", "flows": "flow", "terms": "term", "questions": "question",
+              "ENT": "entity", "REL": "relationship", "STATE": "state"}
+
+
+def note_type(folder, stem):
+    if folder in NOTE_TYPES:
+        return NOTE_TYPES[folder]
+    return NOTE_TYPES.get(stem.split("-", 1)[0])
+
+
+def status_value(raw, vocabulary):
+    """Extract the current value from a status-line payload; None when unknown."""
+    value = raw.strip()
+    if "->" in value:
+        value = value.split("->")[-1]
+    value = value.split("—")[0].split("–")[0].split("(")[0].split(";")[0]
+    for sep in (". ", ".\t"):
+        if sep in value:
+            value = value.split(sep)[0]
+    value = value.strip().rstrip(".").strip().lower()
+    return value if value in vocabulary else None
+
+
+def body_records(text, kinds=("Decision", "Delivery", "Status")):
+    """All plain-or-bold status lines of the body, in order: (kind, raw payload)."""
+    found = []
+    for line in text.splitlines():
+        m = re.match(r"^\*{0,2}(Decision(?: status)?|Delivery|Status):\s*(.+?)\*{0,2}\s*$", line.strip())
+        if m and m.group(1) in kinds or (m and any(m.group(1).startswith(k) for k in kinds)):
+            found.append((m.group(1), m.group(2)))
+    return found
+
+
+def derive_frontmatter(folder, stem, text, repairs, reports):
+    """Return frontmatter text for a body-only note, or None when underivable."""
+    kind = note_type(folder, stem)
+    if kind is None:
+        reports.append(f"{folder}/{stem}.md: unknown note-type folder; frontmatter underivable")
+        return None
+    heading = re.search(rf"^# {re.escape(stem)}\s+[—–-]\s+(.+)$", text, re.M)
+    title = heading.group(1).strip() if heading else stem
+    fields = [f"id: {json.dumps(stem)}", f"title: {json.dumps(title)}", f"type: {json.dumps(kind)}"]
+    records = body_records(text)
+    decisions = [status_value(v, DECISIONS) for k, v in records if k.startswith("Decision")]
+    deliveries = [status_value(v, DELIVERIES) for k, v in records if k == "Delivery"]
+    statuses = [status_value(v, STATUSES) for k, v in records if k == "Status"]
+    if kind == "question":
+        if not statuses or statuses[-1] is None:
+            reports.append(f"{folder}/{stem}.md: question status underivable from the body; nothing written")
+            return None
+        fields.append(f"status: {json.dumps(statuses[-1])}")
+    else:
+        if not decisions or decisions[-1] is None:
+            reports.append(f"{folder}/{stem}.md: decision underivable from the body; nothing written")
+            return None
+        fields.append(f"decision: {json.dumps(decisions[-1])}")
+        if deliveries and deliveries[-1]:
+            fields.append(f"delivery: {json.dumps(deliveries[-1])}")
+    fields.append(f'tags: ["spec/{kind}"]')
+    return "---\n" + "\n".join(fields) + "\n---\n\n"
+
+
+def repair_frontmatter(vault, repairs, reports):
+    for folder in ("rules", "flows", "terms", "domain", "questions"):
+        directory = vault / folder
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.md")):
+            if not re.match(r"^(RULE|FLOW|TERM|ENT|REL|STATE|Q)-", path.stem):
+                continue
+            text = path.read_text(encoding="utf-8")
+            if text.startswith("---\n"):
+                continue
+            frontmatter = derive_frontmatter(folder, path.stem, text, repairs, reports)
+            if frontmatter is None:
+                continue
+            path.write_text(frontmatter + text, encoding="utf-8")
+            repairs.append(f"{folder}/{path.stem}.md: frontmatter added (derived from the note's own body lines)")
+
+
 def cmd_doctor(args):
-    validator = checked_path(args.project, "contract/scripts/validate.py")
+    vault = checked_path(args.project, "contract")
+    validator = vault / "scripts" / "validate.py"
     if not validator.is_file():
         refuse(f"no contract validator at {validator} — doctor has nothing to check against")
-    result = subprocess.run([sys.executable, str(validator)], cwd=validator.parent.parent,
-                            capture_output=True, text=True)
-    if result.returncode == 0:
+
+    def run_validator():
+        return subprocess.run([sys.executable, str(validator)], cwd=vault,
+                              capture_output=True, text=True)
+
+    first = run_validator()
+    if first.returncode == 0:
         print("Contract format is valid.")
         return
-    print(result.stdout + result.stderr, file=sys.stderr)
-    sys.exit(1)
+    repairs, reports = [], []
+    repair_frontmatter(vault, repairs, reports)
+    final = run_validator()
+    print("REPAIRED:" if repairs else "REPAIRED: nothing to repair mechanically")
+    for line in repairs:
+        print(f"  {line}")
+    print("REPORTED:" if reports else "REPORTED: nothing")
+    for line in reports:
+        print(f"  {line}")
+    if final.returncode != 0:
+        print("Validator still failing after doctor:", file=sys.stderr)
+        print(final.stdout + final.stderr, file=sys.stderr)
+        sys.exit(1)
 
 
 def manage(args):
