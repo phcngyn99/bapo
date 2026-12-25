@@ -2,7 +2,7 @@
 
 ## Current goal
 
-- None active. Completed goals are archived in .ignore/MEMORY-archive.md.
+- 2026-12-25 — bapo doctor (RULE-009; worktree .worktrees/bapo-doctor, branch feature/bapo-doctor, design docs/design/2026-12-25-bapo-doctor.md, plan docs/plans/2026-12-25-bapo-doctor.md). Verifiable steps: (1) python3 -m unittest discover -s tests green with doctor tests; (2) python3 contract-template/scripts/validate.py PASS; (3) doctor on a fixture with all four defect classes repairs them and the validator passes after; (4) the conflict case is reported, never repaired; (5) review gate passed, MEMORY bullet flipped.
 
 ## Project context (retained 2026-12-16, owner-provided)
 
