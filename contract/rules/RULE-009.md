@@ -3,7 +3,7 @@ id: "RULE-009"
 title: "Doctor repairs mechanical defects and reports judgment calls"
 type: "rule"
 decision: "approved"
-delivery: "not checked"
+delivery: "verified"
 tags: ["spec/rule"]
 related: ["[[RULE-008]]"]
 ---
@@ -11,7 +11,7 @@ related: ["[[RULE-008]]"]
 # RULE-009 — Doctor repairs mechanical defects and reports judgment calls
 
 Decision: approved — the owner chose "fix mechanical, report judgment" and the recorded shape (a CLI subcommand `python3 scripts/bapo.py doctor <project>`; the skill's Sync routes mechanical findings to it) on 2026-12-25.
-Delivery: not checked — the capability is approved and specified; implementation is pending.
+Delivery: verified — implemented, reviewed and executed against real contracts (evidence below).
 
 ## Approved behavior
 
@@ -46,4 +46,4 @@ An independent code review of the implementation found one Critical and four Imp
 
 ## Evidence
 
-None recorded. Acceptance examples have not been executed.
+2026-12-25 — implemented on `feature/bapo-doctor` (96 tests green, including one per acceptance example and per review finding), independently code-reviewed (1 Critical + 4 Important found and fixed), merged to develop as `25cda8a`, and executed against a real contract: `python3 scripts/bapo.py doctor /Users/FinNguyen/Work/not-finn/leather-nesting` returned "Contract format is valid." with exit 0 and wrote nothing — the boundary, the already-valid passthrough and the real-world run all verified. The four repair classes were additionally verified by the end-to-end fixture test (all four defect classes planted, doctor repairs them, the validator passes after; the conflict case reported with the file unchanged).
