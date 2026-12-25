@@ -331,9 +331,10 @@ def derive_frontmatter(folder, stem, text, repairs, reports):
     title = heading.group(1).strip() if heading else stem
     fields = [f"id: {json.dumps(stem)}", f"title: {json.dumps(title)}", f"type: {json.dumps(kind)}"]
     records = body_records(text)
-    decisions = [status_value(v, DECISIONS) for k, v in records if k.startswith("Decision")]
+    decisions = [status_value(v, DECISIONS) for k, v in records
+                 if k == "Decision" or (k == "Status" and kind != "question")]
     deliveries = [status_value(v, DELIVERIES) for k, v in records if k == "Delivery"]
-    statuses = [status_value(v, STATUSES) for k, v in records if k == "Status"]
+    statuses = [status_value(v, STATUSES) for k, v in records if k == "Status" and kind == "question"]
     if kind == "question":
         if not statuses or statuses[-1] is None:
             reports.append(f"{folder}/{stem}.md: question status underivable from the body; nothing written")
