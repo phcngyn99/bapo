@@ -36,7 +36,7 @@ MARKER = "bapo/SKILL.md"
 HOOK_START = "# >>> bapo contract validation (managed block; replaced wholesale by bapo.py update) >>>"
 HOOK_END = "# <<< bapo contract validation <<<"
 HOOK_BLOCK = f"""{HOOK_START}
-if git diff --cached --name-only | grep -q '^contract/'; then
+if git -c core.quotepath=false diff --cached --name-only | grep -q '^contract/'; then
   if [ -f contract/scripts/validate.py ]; then
     python3 contract/scripts/validate.py || exit 1
   else
@@ -45,41 +45,70 @@ if git diff --cached --name-only | grep -q '^contract/'; then
 fi
 {HOOK_END}
 """
+HOOK_START_B = HOOK_START.encode("utf-8")
+HOOK_END_B = HOOK_END.encode("utf-8")
+HOOK_BLOCK_B = HOOK_BLOCK.encode("utf-8")
+
+
+def hook_target(project):
+    """Resolve the pre-commit hook path, or (None, reason) when provisioning must skip."""
+    dot_git = project / ".git"
+    if dot_git.is_symlink():
+        return None, "refusing a symbolic .git"
+    if dot_git.is_dir():
+        return dot_git / "hooks" / "pre-commit", None
+    if dot_git.is_file():
+        pointer = dot_git.read_text(encoding="utf-8", errors="replace").strip()
+        if not pointer.startswith("gitdir:"):
+            return None, "unrecognized .git file"
+        target = Path(pointer[len("gitdir:"):].strip())
+        resolved = target if target.is_absolute() else (project / target)
+        if not resolved.is_dir():
+            return None, f"git directory {resolved} not found"
+        return resolved / "hooks" / "pre-commit", None
+    return None, "no git repository"
 
 
 def provision_hook(project, dry_run=False):
-    if dry_run:
-        print("Would install the pre-commit contract-validation hook.")
+    hook, reason = hook_target(project)
+    if hook is None:
+        print(f"Pre-commit hook not installed: {reason}.")
         return
-    if not (project / ".git").is_dir():
-        print("No git repository; pre-commit hook not installed.")
+    if dry_run:
+        print(f"Would install the pre-commit contract-validation hook at {hook}.")
         return
     configured = subprocess.run(["git", "-C", str(project), "config", "core.hooksPath"],
                                 capture_output=True, text=True)
     if configured.returncode == 0 and configured.stdout.strip():
         print(f"core.hooksPath is set to '{configured.stdout.strip()}'; pre-commit hook not installed.")
         return
-    hook = project / ".git" / "hooks" / "pre-commit"
     try:
         hook.parent.mkdir(parents=True, exist_ok=True)
+        if hook.is_symlink():
+            print(f"Refusing a symbolic link at {hook}; pre-commit hook not installed.")
+            return
         if hook.exists():
-            text = hook.read_text(encoding="utf-8")
-            start = text.find(HOOK_START)
+            data = hook.read_bytes()
+            start = data.find(HOOK_START_B)
             if start >= 0:
-                end = text.find(HOOK_END, start)
+                end = data.find(HOOK_END_B, start)
                 if end < 0:
                     print("Existing hook has an unterminated BAPO block; left untouched.")
                     return
-                hook.write_text(text[:start] + HOOK_BLOCK + text[end + len(HOOK_END):].lstrip("\n"), encoding="utf-8")
+                rest = data[end + len(HOOK_END_B):]
+                if rest.startswith(b"\n"):
+                    rest = rest[1:]  # exactly one separator; user blank lines are preserved
+                hook.write_bytes(data[:start] + HOOK_BLOCK_B + rest)
             else:
-                lines = text.rstrip("\n").split("\n")
-                if lines and lines[-1].strip() == "exit 0":
-                    body = "\n".join(lines[:-1]) + "\n" + HOOK_BLOCK + "\n" + lines[-1] + "\n"
+                last = data.decode("utf-8", errors="replace").rstrip("\n").rsplit("\n", 1)[-1].strip()
+                if last == "exit 0":
+                    hook.write_bytes(data[:-len(b"exit 0\n")] + HOOK_BLOCK_B + b"exit 0\n")
                 else:
-                    body = text.rstrip("\n") + "\n" + HOOK_BLOCK
-                hook.write_text(body, encoding="utf-8")
+                    if last.startswith("exit "):
+                        print(f"The hook ends with an unconditional '{last}'; the BAPO block is appended after it and may never run.")
+                    hook.write_bytes(data.rstrip(b"\n") + b"\n" + HOOK_BLOCK_B)
         else:
-            hook.write_text("#!/bin/sh\n" + HOOK_BLOCK, encoding="utf-8")
+            hook.write_bytes(b"#!/bin/sh\n" + HOOK_BLOCK_B)
             hook.chmod(0o755)
     except OSError as error:
         print(f"Pre-commit hook not installed: {error}")

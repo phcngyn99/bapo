@@ -23,8 +23,10 @@ Decision: approved — the owner approved the design in session on 2026-12-25 (m
 
 On `new` and on `update`, the installer provisions the project's git `pre-commit` hook with a managed block that runs `python3 contract/scripts/validate.py` whenever a commit stages paths under `contract/`; a failing validation blocks the commit. Scope and limits:
 
-- The block is delimited by BAPO markers and replaced wholesale on re-provisioning; hooks outside the markers are never modified. An existing hook whose last line is exactly `exit 0` receives the block before that line so the validation actually runs.
-- Skips, reported and never fatal: no `.git` directory; a custom `core.hooksPath`; hook write errors.
+- The block is delimited by BAPO markers and replaced wholesale on re-provisioning; hooks outside the markers are never modified. An existing hook whose last line is exactly `exit 0` receives the block before that line so the validation actually runs; a hook ending in any other unconditional `exit` gets the block appended with a report that it may never run.
+- Linked worktrees are supported: their `.git` file resolves to the worktree's own git directory and the hook installs there (pre-commit hooks are per-worktree).
+- The hook operates on bytes and refuses a symbolic-link hook; non-ASCII staged paths are matched because the block disables `core.quotepath` for its diff.
+- Skips, reported and never fatal: no `.git`; a custom `core.hooksPath`; a symbolic-link hook; hook write errors.
 - Missing `contract/scripts/validate.py` → the block exits 0 with a notice.
 - Git's own `--no-verify` is the bypass; no environment-variable bypass exists.
 - `--check`, `status` and `rollback` never touch hooks. Rollback does not remove the hook.
@@ -45,6 +47,7 @@ On `new` and on `update`, the installer provisions the project's git `pre-commit
 - A fresh install in a git project gains an executable pre-commit hook carrying the BAPO markers.
 - A commit staging a contract note whose frontmatter was removed is blocked with the validator's findings; a commit touching no `contract/` path is unaffected.
 - A project with a hand-written pre-commit hook ending in `exit 0` gains the BAPO block before that line; the user's lines stay byte-identical.
+- A linked worktree provisions its own hook under its resolved git directory; re-provisioning leaves the hook bytes identical.
 - An `update` on an existing installation provisions the hook when it is missing; a re-run leaves the hook bytes identical.
 
 ## Evidence and limits

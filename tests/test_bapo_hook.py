@@ -68,7 +68,7 @@ class HookTests(unittest.TestCase):
         result = run_bapo("new", self.tmp)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.hook().exists())
-        self.assertIn("No git repository", result.stdout)
+        self.assertIn("no git repository", result.stdout)
 
     def test_custom_hooks_path_skips_hook(self):
         subprocess.run(["git", "-C", str(self.tmp), "config", "core.hooksPath", "githooks"], check=True)
@@ -80,7 +80,8 @@ class HookTests(unittest.TestCase):
     def commit(self, *paths, message="t"):
         subprocess.run(["git", "-C", str(self.tmp), "add", *paths], check=True)
         return subprocess.run(["git", "-C", str(self.tmp), "-c", "user.name=t", "-c",
-                               "user.email=t@example.com", "commit", "-m", message],
+                               "user.email=t@example.com", "-c", "core.hooksPath=.git/hooks",
+                               "commit", "-m", message],
                               capture_output=True, text=True)
 
     def test_commit_with_broken_contract_blocked(self):
@@ -89,6 +90,7 @@ class HookTests(unittest.TestCase):
         note.write_text("# RULE-001 — Body only\n\nDecision: approved\n")  # frontmatter removed
         result = self.commit("contract/rules/RULE-001.md")
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing frontmatter", result.stdout + result.stderr)  # the hook ran and reported
 
     def test_commit_with_valid_contract_passes(self):
         run_bapo("new", self.tmp)
@@ -146,6 +148,52 @@ class HookTests(unittest.TestCase):
         result = run_bapo("update", self.tmp, "--force")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(self.hook().is_file())
+
+    def test_linked_worktree_gets_hook(self):
+        run_bapo("new", self.tmp)
+        self.commit(".", message="init")
+        subprocess.run(["git", "-C", str(self.tmp), "worktree", "add", "-q", str(self.tmp / "wt")], check=True)
+        wt = self.tmp / "wt"
+        self.module().provision_hook(wt)
+        # The linked worktree's .git is a FILE pointing at <main>/.git/worktrees/<name>.
+        linked = self.tmp / ".git" / "worktrees" / "wt" / "hooks" / "pre-commit"
+        self.assertTrue(linked.is_file(), "hook must land in the linked worktree's own hooks dir")
+        self.assertIn(HOOK_START, linked.read_text())
+
+    def test_non_utf8_hook_still_provisions(self):
+        run_bapo("new", self.tmp)
+        self.hook().write_bytes(b"#!/bin/sh\necho caf\xe9\n")
+        self.module().provision_hook(self.tmp)
+        data = self.hook().read_bytes()
+        self.assertEqual(data.count(HOOK_START.encode()), 1)
+        self.assertIn(b"caf\xe9", data)  # user content survives byte-identically
+
+    def test_symlinked_hook_is_skipped(self):
+        run_bapo("new", self.tmp)
+        real = self.tmp / ".git" / "hooks" / "real-hook"
+        real.write_text("#!/bin/sh\nexit 0\n")
+        self.hook().unlink()
+        self.hook().symlink_to(real)
+        self.module().provision_hook(self.tmp)
+        self.assertEqual(real.read_text(), "#!/bin/sh\nexit 0\n")  # target untouched
+        self.assertTrue(self.hook().is_symlink())  # skip, never rewrite through the link
+
+    def test_exit0_insertion_is_byte_stable(self):
+        run_bapo("new", self.tmp)
+        self.hook().write_text("#!/bin/sh\necho user check\nexit 0\n")
+        self.module().provision_hook(self.tmp)
+        after_insert = self.hook().read_bytes()
+        self.module().provision_hook(self.tmp)
+        self.assertEqual(after_insert, self.hook().read_bytes())  # no byte-changing re-run
+
+    def test_non_ascii_staged_path_triggers_validation(self):
+        run_bapo("new", self.tmp)
+        note = self.tmp / "contract" / "rules" / "RULE-001.md"
+        note.write_text("# RULE-001 — Body only\n\nDecision: approved\n")
+        foreign = self.tmp / "contract" / "règles.md"
+        foreign.write_text("# na\\303\\257ve\n")
+        result = self.commit("contract/règles.md")
+        self.assertNotEqual(result.returncode, 0)
 
 
 if __name__ == "__main__":

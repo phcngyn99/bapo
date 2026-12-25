@@ -49,8 +49,8 @@ fi
 
 Installer integration:
 
-- `cmd_new`: dry-run prints the hook plan; real run provisions the hook after the contract and skill land.
-- `manage` (update only): after the skill exchange and before the post-update validator run, provision/refresh the hook. `--check` never touches hooks; `rollback` never touches hooks.
+- `cmd_new`: dry-run resolves the same skip checks and prints the honest plan; real run provisions the hook after the contract and skill land.
+- `manage` (update): provisions/refreshes the hook on every update run that writes — including when the skill is already current — before the post-update validator run. `--check` never touches hooks; `rollback` never touches hooks.
 - Skips, reported not fatal: no `.git`, custom `core.hooksPath`, hook write errors.
 
 Testing: `tests/test_bapo_hook.py` over temp git repositories (the `run_bapo` harness), covering: executable hook on `new`; idempotent replacement; insertion before a trailing `exit 0`; skips (no git, hooksPath); commit blocking on a broken contract; commit passing on a valid contract; non-contract commits unaffected; `update` provisioning a missing hook.
