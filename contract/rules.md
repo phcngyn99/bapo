@@ -14,6 +14,7 @@ Navigation only. Linked notes own the definitions.
 - [[RULE-006]] — Keep the updated skill until the operator chooses rollback
 - [[RULE-007]] — Resolve conflicting requirements
 - [[RULE-008]] — Protect project files during installation and upgrades
+- [[RULE-009]] — Doctor repairs mechanical defects and reports judgment calls
 
 ## Resolved questions
 

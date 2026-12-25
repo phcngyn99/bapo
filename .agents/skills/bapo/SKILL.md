@@ -56,7 +56,7 @@ Because sync typically runs right after implementation merges, it is also the dr
 - **Statuses agree.** Where the handoff asserts a decision or delivery state, compare it against the note's frontmatter and its body status lines; report disagreement between any two of the three surfaces instead of picking a winner.
 - **Format escapees.** Flag ID-note files that carry no YAML frontmatter — they silently escape the structural validator and every property view — and existing ID notes missing from their navigation index (rules.md, flows.md, domain.md, glossary.md).
 
-Discrepancies are findings for the owner to route, typically an `update`; sync itself still records nothing.
+Discrepancies are findings for the owner to route, typically an `update`; sync itself still records nothing. Mechanical findings (missing frontmatter derivable from the note's own body lines, missing index entries, status-line sync, single-synonym wording) may be routed to the sanctioned repair command `python3 scripts/bapo.py doctor <project>` per [[RULE-009]]; judgment findings never go to doctor.
 
 ## Consult
 

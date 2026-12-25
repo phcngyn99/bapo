@@ -5,7 +5,7 @@ type: "rule"
 decision: "proposed"
 delivery: "implemented"
 tags: ["spec/rule"]
-related: ["[[FLOW-007]]", "[[FLOW-002]]", "[[RULE-006]]"]
+related: ["[[FLOW-007]]", "[[FLOW-002]]", "[[RULE-006]]", "[[RULE-009]]"]
 ---
 
 # RULE-008 — Protect project files during installation and upgrades
@@ -30,6 +30,8 @@ On `new` and on `update`, the installer provisions the project's git `pre-commit
 - Missing `contract/scripts/validate.py` → the block exits 0 with a notice.
 - Git's own `--no-verify` is the bypass; no environment-variable bypass exists.
 - `--check`, `status` and `rollback` never touch hooks. Rollback does not remove the hook.
+
+The mechanical-repair counterpart to this gate is [[RULE-009]]: `bapo.py doctor` auto-fixes the unambiguous validator findings (missing frontmatter derivable from the note's own body lines, missing index entries, status-line sync, single-synonym wording) and only reports the judgment calls. The installer's contract-writing boundary is defined there.
 
 ## Compatibility and recovery
 

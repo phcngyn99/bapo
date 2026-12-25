@@ -27,7 +27,7 @@ python3 scripts/bapo.py new ../my-product
 python3 ../my-product/contract/scripts/validate.py
 ```
 
-Choose a new directory or an existing project. BAPO preserves other skills and adds its instructions to the root `AGENTS.md` if needed. An existing `contract/` or `.agents/skills/bapo/` blocks provisioning. Inspect those folders first. For a project that already has BAPO, use `status`. In a git project, provisioning also installs a pre-commit hook that runs the contract validator whenever a commit touches `contract/`; a failing validation blocks the commit, and `git commit --no-verify` bypasses it.
+Choose a new directory or an existing project. BAPO preserves other skills and adds its instructions to the root `AGENTS.md` if needed. An existing `contract/` or `.agents/skills/bapo/` blocks provisioning. Inspect those folders first. For a project that already has BAPO, use `status`. In a git project, provisioning also installs a pre-commit hook that runs the contract validator whenever a commit touches `contract/`; a failing validation blocks the commit, and `git commit --no-verify` bypasses it. `python3 scripts/bapo.py doctor <project>` repairs the unambiguous format findings the validator reports (missing frontmatter derivable from the note's own body lines, missing index entries, status-line sync, wording like `CHECKED` → `verified`) and reports the judgment calls without touching them.
 
 ```text
 workspace/
