@@ -58,6 +58,10 @@ Because sync typically runs right after implementation merges, it is also the dr
 
 Discrepancies are findings for the owner to route, typically an `update`; sync itself still records nothing. Mechanical findings (missing frontmatter derivable from the note's own body lines, missing index entries, status-line sync, single-synonym wording) may be routed to the sanctioned repair command `python3 scripts/bapo.py doctor <project>` per [[RULE-009]]; judgment findings never go to doctor.
 
+## Compact preference
+
+When the contract's Home.md records `Compaction: compact`, replies default to compact form: bullet-first, minimal restatement, claims cited by note ID without quoting full text; `bapo full` restores full detail for one turn. Growth is still never trimmed silently: when sync observes handoff history accumulating behind a CURRENT STATE bullet, or superseded notes sitting in the working folders, it names those findings and may offer `python3 scripts/bapo.py compact <project> --dry-run` for the owner's approval — compaction never runs automatically, and running it is always the owner's explicit act ([[RULE-010]]).
+
 ## Consult
 
 When the human addresses BAPO by name — "bapo …" — or uses the explicit "bapo ask …", answering from the contract is the default behavior, and mode selection follows from that grounding: read Home.md and the owning notes for the topic from disk, cite each claim's note ID, and label what is approved, proposed, or observed. From that grounding, choose the mode the request needs — `add` or `update` when the human asks to record or change something, `resume` when continuing a recorded scope — and state the choice in one sentence; a pure question needs no mode. A consult reply records nothing and triggers no discovery by itself; an answered question is not a decision made. When the contract cannot answer, name the specific missing note and offer to record it. A consult reply must cite the owning note ID for every claim, must label what is approved, proposed, or observed, and must name what the contract lacks when it cannot fully answer; the layout beyond those invariants is the agent's.
