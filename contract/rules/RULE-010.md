@@ -1,0 +1,40 @@
+---
+id: "RULE-010"
+title: "Compact mode archives contract growth without deleting anything"
+type: "rule"
+decision: "approved"
+delivery: "not checked"
+tags: ["spec/rule"]
+related: ["[[RULE-009]]"]
+---
+
+# RULE-010 — Compact mode archives contract growth without deleting anything
+
+Decision: approved — the owner's target: a long-lived project's contract grows unboundedly (leather-nesting's Home.md handoff carries hundreds of lines of dated history behind one current-state bullet; superseded notes sit in the working folders forever). The owner approved full scope now and an explicit command as the trigger, with a persistent preference recorded in the contract.
+
+Delivery: not checked — approved and specified; implementation is pending.
+
+## Approved behavior
+
+The preference is a line in the project's Home.md recording `Compaction: compact` (owner, date). Once recorded, BAPO's sync and consult replies default to compact form — bullet-first, minimal restatement, citations by note ID without quoting full text — and `bapo full` restores full detail for a turn. Compaction itself never runs automatically: `python3 scripts/bapo.py compact <project>` is explicit, supports `--dry-run`, prints every move, and never deletes.
+
+The command's mechanical rules:
+
+- **Home.md handoff history.** If the Current discovery handoff section carries a bullet beginning `CURRENT STATE` (the marker the sync restatement already writes), that bullet stays and every other bullet in the section moves to `contract/archive.md` — dated, appended in order, nothing rewritten — and Home.md keeps a one-line pointer to the archive. Without the marker the command reports and changes nothing: designating the current state is the owner's sync, not the command's guess.
+- **Superseded notes.** An ID note whose frontmatter decision is `superseded` moves to `contract/archive/`, replacement links intact. Obsidian resolves wikilinks by filename regardless of folder, so no link breaks; navigation indexes keep their entries (indexes are never compacted). Notes that are merely resolved, deferred or approved never move.
+- **Never touched:** the handoff block and per-area coverage structure (non-waivable), all decision values, questions, values.yaml, Canvas and Base files, and anything outside the two rules above.
+
+The validator must pass before and after a compaction run; `archive/` is part of the vault — links into it must resolve, and a run that leaves the validator failing exits nonzero.
+
+## Acceptance examples
+
+- A project's handoff section holds a CURRENT STATE bullet above hundreds of dated history bullets. `compact` moves every non-current bullet to archive.md in order, leaves the CURRENT STATE bullet and the coverage table in place, and the validator passes.
+- The same project's handoff has no CURRENT STATE marker. `compact` reports the missing marker and writes nothing.
+- A rule note has `decision: "superseded"` with a replacement link. `compact` moves it to archive/; a wikilink to it from a live note still resolves; its index entry remains.
+- A question note has `status: "resolved"`. `compact` leaves it in place.
+- `--dry-run` prints the complete move list and writes nothing.
+- A Home.md whose coverage rows would be altered by the move — they are not: the run leaves the coverage table byte-identical.
+
+## Evidence
+
+None recorded. Acceptance examples have not been executed.

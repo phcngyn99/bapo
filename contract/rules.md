@@ -15,6 +15,7 @@ Navigation only. Linked notes own the definitions.
 - [[RULE-007]] — Resolve conflicting requirements
 - [[RULE-008]] — Protect project files during installation and upgrades
 - [[RULE-009]] — Doctor repairs mechanical defects and reports judgment calls
+- [[RULE-010]] — Compact mode archives contract growth without deleting anything
 
 ## Resolved questions
 

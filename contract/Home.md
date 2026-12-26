@@ -39,13 +39,14 @@ See the [BAPO skill](../.agents/skills/bapo/SKILL.md). [[AGENTS]] selects this w
 | Discovery modes | Reviewed | [[flows]] links all five proposed discovery flows and their acceptance examples. The fresh-session check covered [[FLOW-001]]. |
 | Conflicting decisions | Reviewed | [[RULE-007]] proposes how to handle conflicts in [[FLOW-004]] and [[FLOW-006]]. |
 | Installation and compatibility | Reviewed | [[FLOW-007]] and [[RULE-008]] describe project boundaries and tested legacy cases; the 2026-12-25 approved amendment adds pre-commit hook provisioning. |
-| Mechanical drift repair | Reviewed | [[RULE-009]] approved 2026-12-25 — `bapo.py doctor` fixes the unambiguous validator findings and reports judgment calls; delivery pending implementation. |
+| Mechanical drift repair | Reviewed | [[RULE-009]] approved 2026-12-25 — `bapo.py doctor` fixes the unambiguous validator findings and reports judgment calls; delivery verified 2026-12-25. |
+| Contract growth | Reviewed | [[RULE-010]] approved 2026-12-25 — `bapo.py compact` archives handoff history and superseded notes (never deletes, explicit command, persistent preference); delivery pending implementation. |
 | Skill update recovery | Reviewed | [[Q-001]] resolved. [[RULE-006]] governs manual rollback within the proposed [[FLOW-002]]. |
 | Long-term usability | Deferred | Requires repeated observations across real changes and fresh sessions. |
 
 ## Current discovery handoff
 
-- Scope and next activity — The pre-commit hook amendment to [[RULE-008]] is MERGED (develop `c1dbab3`) and LIVE-VERIFIED in the leather-nesting workspace (a malformed-contract commit was blocked with the validator's finding; the file restored; the gate is live there since the workspace became a git meta-repo). [[RULE-009]] (doctor: fix mechanical, report judgment) is owner-approved and recorded; next activity: implement it test-first on a feature branch.
+- Scope and next activity — [[RULE-009]] (doctor) is MERGED and DELIVERY-VERIFIED (real-world run on the leather-nesting contract; develop `3b4911d`). [[RULE-010]] (compact mode: archive handoff history and superseded notes, never delete, explicit command, persistent preference) is owner-approved and recorded; next activity: implement it test-first on a feature branch.
 - Outcome — Sufficiently understood for regression testing. Coverage records what was examined. Each note owns its decision and delivery status.
 - Remaining gaps — The proposed flows, [[domain]] model, [[RULE-007]] and the pre-amendment body of [[RULE-008]] still need owner review; [[RULE-009]] is approved but not implemented; the leather-nesting contract's repaired findings were recorded by its own coordinator session. Cross-model consistency and long-term usability remain unverified.
 - Resume on the next material change. Check its affected IDs under [[RULE-005]], preserve unaffected decisions and compare the fresh session with prior results.
