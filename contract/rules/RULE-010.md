@@ -3,7 +3,7 @@ id: "RULE-010"
 title: "Compact mode archives contract growth without deleting anything"
 type: "rule"
 decision: "approved"
-delivery: "not checked"
+delivery: "implemented"
 tags: ["spec/rule"]
 related: ["[[RULE-009]]"]
 ---
@@ -12,7 +12,7 @@ related: ["[[RULE-009]]"]
 
 Decision: approved — the owner's target: a long-lived project's contract grows unboundedly (leather-nesting's Home.md handoff carries hundreds of lines of dated history behind one current-state bullet; superseded notes sit in the working folders forever). The owner approved full scope now and an explicit command as the trigger, with a persistent preference recorded in the contract.
 
-Delivery: not checked — approved and specified; implementation is pending.
+Delivery: implemented — built, reviewed and exercised (evidence below).
 
 ## Approved behavior
 
@@ -37,4 +37,4 @@ The validator must pass before and after a compaction run; `archive/` is part of
 
 ## Evidence
 
-None recorded. Acceptance examples have not been executed.
+2026-12-26 — implemented on `feature/bapo-compact` (107 tests green, one per acceptance example plus the review regressions), independently code-reviewed (2 Critical + 1 Important found and fixed with red tests before merge: missing-newline corruption in both protected files, a no-marker run that still moved notes, and blank-line-separated paragraphs swept into the archive), merged to develop as `5d48bc1`. Real-world exercise: `bapo.py compact /Users/FinNguyen/Work/not-finn/leather-nesting --dry-run` returned the complete move list — 469 handoff history bullets to archive.md plus 7 superseded notes (RULE-032/033/034/036/039/045, FLOW-007) — wrote nothing, and left the contract untouched. The dry-run path is therefore verified against a real, growing contract; an actual compaction run has not yet been applied anywhere and remains each project owner's explicit act.
