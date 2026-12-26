@@ -32,4 +32,4 @@ Boundaries:
 
 ## Evidence
 
-None recorded. Acceptance examples have not been executed.
+2026-12-26 — first exercised end to end: a read-heavy post-compaction integrity check of the leather-nesting contract was dispatched to a subagent with a pointer-form prompt (paths, expected counts, named checks — no pasted text), which returned sourced conclusions (file:line, counts, the validator's output line). The return caught a real regression (the Full-history pointer dropped from Home.md by a later sync commit) and correctly flagged one expectation in the dispatch itself as false — verified against the vault's full git history rather than invented. The session's own context held only the dispatch and the conclusions.
