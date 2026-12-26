@@ -113,6 +113,49 @@ class CompactTests(unittest.TestCase):
                                capture_output=True, text=True)
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)  # link into archive/ resolves
 
+    def test_compact_dry_run_prints_and_writes_nothing(self):
+        self.add_history()
+        self.write_note(
+            "rules/RULE-093.md",
+            'id: "RULE-093"\ntitle: "Old way three"\ntype: "rule"\ndecision: "superseded"\n'
+            'delivery: "not checked"\ntags: ["spec/rule"]\n',
+            "# RULE-093 — Old way three\n\nSuperseded by its replacement rule.\n")
+        index = self.contract("rules.md")
+        index.write_text(index.read_text(encoding="utf-8")
+                         + "- [[RULE-093]] — Old way three\n", encoding="utf-8")
+        home_before = self.contract("Home.md").read_text(encoding="utf-8")
+        note_before = self.contract("rules/RULE-093.md").read_text(encoding="utf-8")
+        result = run_bapo("compact", self.tmp, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("dry-run", result.stdout.lower())
+        self.assertIn("RULE-093", result.stdout)
+        self.assertIn("handoff history", result.stdout)
+        self.assertEqual(self.contract("Home.md").read_text(encoding="utf-8"), home_before)
+        self.assertEqual(self.contract("rules/RULE-093.md").read_text(encoding="utf-8"), note_before)
+        self.assertFalse(self.contract("archive.md").exists())
+        self.assertFalse(self.contract("archive/RULE-093.md").exists())
+
+    def test_compact_full_wave_leaves_validator_green_and_is_idempotent(self):
+        self.add_history()
+        self.write_note(
+            "rules/RULE-094.md",
+            'id: "RULE-094"\ntitle: "Old way four"\ntype: "rule"\ndecision: "superseded"\n'
+            'delivery: "not checked"\ntags: ["spec/rule"]\n',
+            "# RULE-094 — Old way four\n\nSuperseded by its replacement rule.\n")
+        index = self.contract("rules.md")
+        index.write_text(index.read_text(encoding="utf-8")
+                         + "- [[RULE-094]] — Old way four\n", encoding="utf-8")
+        first = run_bapo("compact", self.tmp)
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertIn("COMPACT done", first.stdout)
+        self.assertTrue(self.contract("archive/RULE-094.md").exists())
+        check = subprocess.run([sys.executable, str(self.contract("scripts/validate.py"))],
+                               capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        second = run_bapo("compact", self.tmp)
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertIn("Nothing to compact", second.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
