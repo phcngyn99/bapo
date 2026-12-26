@@ -2,7 +2,7 @@
 
 ## Current goal
 
-- 2026-12-25 — DONE bapo doctor (RULE-009; merged-pending decision; worktree .worktrees/bapo-doctor, branch feature/bapo-doctor, design docs/design/2026-12-25-bapo-doctor.md, plan docs/plans/2026-12-25-bapo-doctor.md). Verifiable steps: (1) python3 -m unittest discover -s tests green with doctor tests; (2) python3 contract-template/scripts/validate.py PASS; (3) doctor on a fixture with all four defect classes repairs them and the validator passes after; (4) the conflict case is reported, never repaired; (5) review gate passed (1 Critical + 4 Important found and fixed, f462bb4), latest-record refinement owner-confirmed and recorded in RULE-009, MEMORY bullet flipped. Remaining: the merge decision (owner).
+- 2026-12-25 — bapo compact (RULE-010; worktree .worktrees/bapo-compact, branch feature/bapo-compact, design docs/design/2026-12-25-bapo-compact.md, plan docs/plans/2026-12-25-bapo-compact.md). Verifiable steps: (1) python3 -m unittest discover -s tests green with compact tests; (2) both validators PASS; (3) handoff history archives around the CURRENT STATE marker, coverage untouched; (4) without the marker nothing is written; (5) superseded notes move to archive/ with links resolving, resolved questions stay; (6) --dry-run writes nothing; (7) review gate passed (2 Critical + 1 Important found and fixed with red tests, plus 6 minors folded; the marker now gates the whole run; 107 tests green), MEMORY bullet flipped. Remaining: the merge decision (owner).
 
 ## Project context (retained 2026-12-16, owner-provided)
 

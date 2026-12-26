@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 from contextlib import ExitStack
+from datetime import date
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -357,38 +358,43 @@ def derive_frontmatter(folder, stem, text, repairs, reports):
     return "---\n" + "\n".join(fields) + "\n---\n\n"
 
 
-def repair_frontmatter(vault, repairs, reports):
+def id_notes(vault):
+    """Yield (folder, path) for every ID-shaped note in the note folders, sorted."""
     for folder in NOTE_FOLDERS:
         directory = vault / folder
         if not directory.is_dir():
             continue
         for path in sorted(directory.glob("*.md")):
-            if not ID_NOTE.match(path.stem):
-                continue
-            if path.is_symlink():
-                reports.append(f"{folder}/{path.stem}.md: symlink; skipped")
-                continue
-            try:
-                text = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError) as exc:
-                reports.append(f"{folder}/{path.stem}.md: unreadable ({exc}); skipped")
-                continue
+            if ID_NOTE.match(path.stem):
+                yield folder, path
+
+
+def repair_frontmatter(vault, repairs, reports):
+    for folder, path in id_notes(vault):
+        if path.is_symlink():
+            reports.append(f"{folder}/{path.stem}.md: symlink; skipped")
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            reports.append(f"{folder}/{path.stem}.md: unreadable ({exc}); skipped")
+            continue
+        if text.startswith("---\n"):
+            continue
+        note = ""
+        if text.startswith("\ufeff"):
+            text = text[1:]  # a BOM hides the frontmatter block from every reader
+            note = " (BOM dropped)"
             if text.startswith("---\n"):
+                path.write_text(text, encoding="utf-8")
+                repairs.append(f"{folder}/{path.stem}.md: BOM dropped; frontmatter intact")
                 continue
-            note = ""
-            if text.startswith("\ufeff"):
-                text = text[1:]  # a BOM hides the frontmatter block from every reader
-                note = " (BOM dropped)"
-                if text.startswith("---\n"):
-                    path.write_text(text, encoding="utf-8")
-                    repairs.append(f"{folder}/{path.stem}.md: BOM dropped; frontmatter intact")
-                    continue
-            frontmatter = derive_frontmatter(folder, path.stem, text, repairs, reports)
-            if frontmatter is None:
-                continue
-            path.write_text(frontmatter + text, encoding="utf-8")
-            repairs.append(f"{folder}/{path.stem}.md: frontmatter added "
-                           f"(derived from the note's own body lines){note}")
+        frontmatter = derive_frontmatter(folder, path.stem, text, repairs, reports)
+        if frontmatter is None:
+            continue
+        path.write_text(frontmatter + text, encoding="utf-8")
+        repairs.append(f"{folder}/{path.stem}.md: frontmatter added "
+                       f"(derived from the note's own body lines){note}")
 
 
 def repair_index(vault, repairs, reports):
@@ -407,8 +413,8 @@ def repair_index(vault, repairs, reports):
             reports.append(f"{index_name}: unreadable ({exc}); skipped")
             continue
         changed = False
-        for path in sorted(directory.glob("*.md")):
-            if not ID_NOTE.match(path.stem):
+        for iter_folder, path in id_notes(vault):
+            if iter_folder != folder:
                 continue
             if f"[[{path.stem}" in index_text:
                 continue
@@ -480,93 +486,87 @@ def normalize_wording(payload):
 
 
 def repair_status(vault, repairs, reports):
-    for folder in NOTE_FOLDERS:
-        directory = vault / folder
-        if not directory.is_dir():
+    for folder, path in id_notes(vault):
+        if path.is_symlink():
+            reports.append(f"{folder}/{path.stem}.md: symlink; skipped")
             continue
-        for path in sorted(directory.glob("*.md")):
-            if not ID_NOTE.match(path.stem):
-                continue
-            if path.is_symlink():
-                reports.append(f"{folder}/{path.stem}.md: symlink; skipped")
-                continue
-            try:
-                text = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError) as exc:
-                reports.append(f"{folder}/{path.stem}.md: unreadable ({exc}); skipped")
-                continue
-            if not text.startswith("---\n"):
-                continue  # no frontmatter: the frontmatter repair owns this note
-            lines = text.splitlines(keepends=True)
-            fm_end = next((i for i, line in enumerate(lines)
-                           if line.strip() == "---" and i > 0), None)
-            if fm_end is None:
-                reports.append(f"{folder}/{path.stem}.md: unclosed frontmatter block; skipped")
-                continue
-            props = frontmatter_props(path)
-            records = [(m.group(2), i) for i, line in enumerate(lines)
-                       if i > fm_end and (m := RECORD_LINE.match(line))]
-            changed = False
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            reports.append(f"{folder}/{path.stem}.md: unreadable ({exc}); skipped")
+            continue
+        if not text.startswith("---\n"):
+            continue  # no frontmatter: the frontmatter repair owns this note
+        lines = text.splitlines(keepends=True)
+        fm_end = next((i for i, line in enumerate(lines)
+                       if line.strip() == "---" and i > 0), None)
+        if fm_end is None:
+            reports.append(f"{folder}/{path.stem}.md: unclosed frontmatter block; skipped")
+            continue
+        props = frontmatter_props(path)
+        records = [(m.group(2), i) for i, line in enumerate(lines)
+                   if i > fm_end and (m := RECORD_LINE.match(line))]
+        changed = False
 
-            # 1) wording normalization on every column-0 Delivery line (suffix preserved)
-            for kind, i in records:
-                if kind != "Delivery":
+        # 1) wording normalization on every column-0 Delivery line (suffix preserved)
+        for kind, i in records:
+            if kind != "Delivery":
+                continue
+            m = RECORD_LINE.match(lines[i])
+            fixed = normalize_wording(m.group(3))
+            if fixed != m.group(3):
+                lines[i] = lines[i][:m.start(3)] + fixed + lines[i][m.end(3):]
+                changed = True
+                repairs.append(f"{folder}/{path.stem}.md: delivery wording CHECKED -> verified")
+
+        # re-read payloads after wording normalization
+        payloads = {i: RECORD_LINE.match(lines[i]).group(3) for _, i in records}
+
+        # 2) sync per kind, latest record governs
+        for kind in ("Decision", "Delivery", "Status"):
+            key = kind_key(kind)
+            recs = [i for k, i in records if k == kind or
+                    (kind == "Decision" and k.startswith("Decision"))]
+            if not recs or key not in props:
+                continue
+            values = [status_value(payloads[i], KIND_VOCAB[key]) for i in recs]
+            latest = values[-1]
+            fm_val = props.get(key)
+            if latest is None:
+                if fm_val is not None:
+                    reports.append(f"{folder}/{path.stem}.md: {key} conflict — the body's latest "
+                                   f"{kind} record ({payloads[recs[-1]].strip()}) is not legal "
+                                   f"vocabulary; frontmatter says {fm_val!r}; left untouched")
+                continue
+            if len(values) >= 2:
+                if fm_val == latest:
                     continue
-                m = RECORD_LINE.match(lines[i])
-                fixed = normalize_wording(m.group(3))
-                if fixed != m.group(3):
-                    lines[i] = lines[i][:m.start(3)] + fixed + lines[i][m.end(3):]
+                # frontmatter follows the note's own latest record
+                for j in range(1, fm_end):
+                    if re.match(rf"^{key}:\s", lines[j]):
+                        lines[j] = f'{key}: "{latest}"\n'
+                        break
+                m = RECORD_LINE.match(lines[recs[0]])
+                swap = value_token_pattern(KIND_VOCAB[key])
+                replaced = swap.match(payloads[recs[0]])
+                if replaced:
+                    # replace only the value token; rationale/evidence text survives
+                    new_payload = latest + replaced.group(2)
+                    lines[recs[0]] = (lines[recs[0]][:m.start(3)] + new_payload
+                                      + lines[recs[0]][m.end(3):])
                     changed = True
-                    repairs.append(f"{folder}/{path.stem}.md: delivery wording CHECKED -> verified")
+                    repairs.append(f"{folder}/{path.stem}.md: {key} synced to the body's "
+                                   f"latest record ({latest})")
+                else:
+                    reports.append(f"{folder}/{path.stem}.md: {key} header does not start with "
+                                   f"a legal value; left untouched for manual repair")
+            elif fm_val is not None and fm_val != latest:
+                reports.append(f"{folder}/{path.stem}.md: {key} conflict — frontmatter says "
+                               f"{fm_val!r}, the body's only {kind} record says {latest!r}; "
+                               f"no chronology to arbitrate; left untouched")
 
-            # re-read payloads after wording normalization
-            payloads = {i: RECORD_LINE.match(lines[i]).group(3) for _, i in records}
-
-            # 2) sync per kind, latest record governs
-            for kind in ("Decision", "Delivery", "Status"):
-                key = kind_key(kind)
-                recs = [i for k, i in records if k == kind or
-                        (kind == "Decision" and k.startswith("Decision"))]
-                if not recs or key not in props:
-                    continue
-                values = [status_value(payloads[i], KIND_VOCAB[key]) for i in recs]
-                latest = values[-1]
-                fm_val = props.get(key)
-                if latest is None:
-                    if fm_val is not None:
-                        reports.append(f"{folder}/{path.stem}.md: {key} conflict — the body's latest "
-                                       f"{kind} record ({payloads[recs[-1]].strip()}) is not legal "
-                                       f"vocabulary; frontmatter says {fm_val!r}; left untouched")
-                    continue
-                if len(values) >= 2:
-                    if fm_val == latest:
-                        continue
-                    # frontmatter follows the note's own latest record
-                    for j in range(1, fm_end):
-                        if re.match(rf"^{key}:\s", lines[j]):
-                            lines[j] = f'{key}: "{latest}"\n'
-                            break
-                    m = RECORD_LINE.match(lines[recs[0]])
-                    swap = value_token_pattern(KIND_VOCAB[key])
-                    replaced = swap.match(payloads[recs[0]])
-                    if replaced:
-                        # replace only the value token; rationale/evidence text survives
-                        new_payload = latest + replaced.group(2)
-                        lines[recs[0]] = (lines[recs[0]][:m.start(3)] + new_payload
-                                          + lines[recs[0]][m.end(3):])
-                        changed = True
-                        repairs.append(f"{folder}/{path.stem}.md: {key} synced to the body's "
-                                       f"latest record ({latest})")
-                    else:
-                        reports.append(f"{folder}/{path.stem}.md: {key} header does not start with "
-                                       f"a legal value; left untouched for manual repair")
-                elif fm_val is not None and fm_val != latest:
-                    reports.append(f"{folder}/{path.stem}.md: {key} conflict — frontmatter says "
-                                   f"{fm_val!r}, the body's only {kind} record says {latest!r}; "
-                                   f"no chronology to arbitrate; left untouched")
-
-            if changed:
-                path.write_text("".join(lines), encoding="utf-8")
+        if changed:
+            path.write_text("".join(lines), encoding="utf-8")
 
 
 def cmd_doctor(args):
@@ -598,6 +598,144 @@ def cmd_doctor(args):
         print("Validator still failing after doctor:", file=sys.stderr)
         print(final.stdout + final.stderr, file=sys.stderr)
         sys.exit(1)
+
+
+def cmd_compact(args):
+    vault = checked_path(args.project, "contract")
+    validator = vault / "scripts" / "validate.py"
+    if not validator.is_file():
+        refuse(f"no contract validator at {validator} — compact has nothing to check against")
+
+    def run_validator():
+        return subprocess.run([sys.executable, str(validator)], cwd=vault,
+                              capture_output=True, text=True)
+
+    if run_validator().returncode != 0:
+        refuse("the contract validator fails — repair the format first "
+               "(python3 scripts/bapo.py doctor <project>) before compacting")
+    plan = plan_compact(vault)
+    writes = len(plan["file_moves"]) + (1 if plan["archive_text"] else 0) \
+        + (1 if plan["home_text"] else 0)
+    if not plan["actions"]:
+        print("Nothing to compact.")
+        return
+    for action in plan["actions"]:
+        print(f"  {action}")
+    if writes == 0:
+        print("COMPACT done: nothing written; validator passes.")
+        return
+    print(f"COMPACT plan ({'dry-run — nothing written' if args.dry_run else 'applying'}), "
+          f"{writes} write(s):")
+    if args.dry_run:
+        return
+    if plan["archive_text"] is not None:
+        archive = vault / "archive.md"
+        previous = (archive.read_text(encoding="utf-8") if archive.is_file()
+                    else "# Contract archive\n\nMoved by bapo compact; nothing deleted.\n\n")
+        if not previous.endswith("\n"):
+            previous += "\n"  # the appended heading must start on its own line
+        if plan["archive_text"] not in previous:  # a re-run after a partial apply never duplicates
+            archive.write_text(previous + plan["archive_text"], encoding="utf-8")
+    if plan["home_text"] is not None:
+        (vault / "Home.md").write_text(plan["home_text"], encoding="utf-8")
+    for source, destination in plan["file_moves"]:
+        destination.parent.mkdir(exist_ok=True)
+        source.rename(destination)
+    final = run_validator()
+    if final.returncode != 0:
+        print("Validator still failing after compact:", file=sys.stderr)
+        print(final.stdout + final.stderr, file=sys.stderr)
+        sys.exit(1)
+    print(f"COMPACT done: {writes} write(s); validator passes.")
+
+
+HANDOFF_HEADING = "## Current discovery handoff"
+
+
+def plan_home_archive(vault, actions):
+    """Archive handoff history around the CURRENT STATE marker.
+
+    Returns ("blocked", None, None) when the marker is absent — nothing may be written,
+    ("clear", None, None) when the marker stands but no history needs moving, or
+    ("moved", new_home_text, archive_text).
+    """
+    home = vault / "Home.md"
+    if not home.is_file():
+        actions.append("Home.md: missing; nothing to archive")
+        return "blocked", None, None
+    lines = home.read_text(encoding="utf-8").splitlines(keepends=True)
+    start = next((i for i, line in enumerate(lines) if line.strip() == HANDOFF_HEADING), None)
+    if start is None:
+        actions.append("Home.md: no Current discovery handoff section; nothing to archive")
+        return "blocked", None, None
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    section = lines[start:end]
+    bullets = []  # [first_line, last_line] index pairs inside the section
+    prev_blank = True
+    for i, line in enumerate(section):
+        if line.startswith("- "):
+            bullets.append([i, i])
+            prev_blank = False
+            continue
+        if bullets and line.strip() and not line.startswith("#") \
+                and (line[:1] in " \t" or not prev_blank):
+            bullets[-1][1] = i  # a continuation line travels with its bullet
+        prev_blank = not line.strip()
+    marker = next((tuple(b) for b in bullets if section[b[0]].startswith("- CURRENT STATE")), None)
+    if marker is None:
+        actions.append("Home.md: handoff section has no CURRENT STATE marker; nothing archived — "
+                       "run a bapo sync restatement first")
+        return "blocked", None, None
+    moved = [section[a:b + 1] for a, b in map(tuple, bullets) if (a, b) != marker]
+    if not moved:
+        return "clear", None, None
+    moved_lines = [line for bullet in moved for line in bullet]
+    moved_spans = [(a, b) for a, b in map(tuple, bullets) if (a, b) != marker]
+    kept = []
+    for i, line in enumerate(section):
+        if any(a <= i <= b for a, b in moved_spans):
+            continue
+        kept.append(line)
+        if i == marker[1]:
+            if not kept[-1].endswith("\n"):
+                kept[-1] += "\n"  # the pointer must start on its own line
+            kept.append("Full history: [[archive]]\n")
+    stamp = date.today().isoformat()
+    new_text = "".join(lines[:start]) + "".join(kept) + "".join(lines[end:])
+    actions.append(f"Home.md: {len(moved)} handoff history bullets moved to archive.md")
+    return "moved", new_text, ("## Handoff history (moved " + stamp + ")\n\n"
+                               + "".join(moved_lines) + "\n")
+
+
+def plan_note_moves(vault, actions, file_moves):
+    """Relocate superseded ID notes to archive/; links resolve by filename across folders."""
+    for folder, path in id_notes(vault):
+        props = frontmatter_props(path)
+        if not props:
+            actions.append(f"{folder}/{path.stem}.md: no readable frontmatter; "
+                           f"classification impossible — run doctor first; skipped")
+            continue
+        if props.get("decision") != "superseded":
+            continue
+        destination = vault / "archive" / path.name
+        if destination.exists():
+            actions.append(f"{folder}/{path.stem}.md: archive/{path.name} already exists; "
+                           f"refusing to overwrite; skipped")
+            continue
+        file_moves.append((path, destination))
+        actions.append(f"{folder}/{path.stem}.md moved to archive/{path.name} (superseded)")
+
+
+def plan_compact(vault):
+    """Compute every compaction action up front: archive text, new Home.md, file moves."""
+    actions = []
+    status, home_text, archive_text = plan_home_archive(vault, actions)
+    file_moves = []
+    if status != "blocked":
+        # the marker designates the current state; only then may anything be compacted
+        plan_note_moves(vault, actions, file_moves)
+    return {"actions": actions, "archive_text": archive_text,
+            "home_text": home_text, "file_moves": file_moves}
 
 
 def manage(args):
@@ -680,10 +818,11 @@ def main():
         ("update", "Refresh an installed skill"),
         ("rollback", "Swap the installed skill with the last backup"),
         ("doctor", "Repair mechanical contract-format defects"),
+        ("compact", "Archive handoff history and superseded notes"),
     ):
         sub = commands.add_parser(command, help=description)
         sub.add_argument("target", help="Project directory")
-        if command == "new":
+        if command in ("new", "compact"):
             sub.add_argument("--dry-run", action="store_true", help="Show plan only")
         if command == "update":
             sub.add_argument("--check", action="store_true", help="Check without writing")
@@ -703,6 +842,8 @@ def main():
             cmd_new(args)
         elif args.command == "doctor":
             cmd_doctor(args)
+        elif args.command == "compact":
+            cmd_compact(args)
         else:
             manage(args)
     except OSError as error:
