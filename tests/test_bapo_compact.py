@@ -40,6 +40,44 @@ class CompactTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("doctor", result.stdout + result.stderr)
 
+    HISTORY = (
+        "- OLD RULE WORK (2026-12-01, owner): the earlier scope closed; its decisions live in the notes.\n"
+        "- OLDER QUESTION SETTLED (2026-12-02, owner): resolved; see [[Q-001]].\n"
+        "- CURRENT STATE (2026-12-25, the bapo sync restatement — supersedes the historical bullets below as "
+        "the working state; they remain as history): the working state today.\n"
+    )
+
+    def add_history(self):
+        home = self.contract("Home.md")
+        home.write_text(home.read_text(encoding="utf-8") + self.HISTORY, encoding="utf-8")
+
+    def test_compact_archives_handoff_history_around_the_marker(self):
+        self.add_history()
+        result = run_bapo("compact", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        home_text = self.contract("Home.md").read_text(encoding="utf-8")
+        self.assertIn("CURRENT STATE", home_text)  # the marker bullet stays
+        self.assertIn("Full history: [[archive]]", home_text)  # pointer added
+        self.assertNotIn("OLD RULE WORK (2026-12-01", home_text)  # history leaves Home.md
+        archive = self.contract("archive.md").read_text(encoding="utf-8")
+        self.assertIn("## Handoff history", archive)
+        self.assertIn("- OLD RULE WORK (2026-12-01", archive)
+        self.assertLess(archive.index("OLD RULE WORK"), archive.index("OLDER QUESTION SETTLED"))
+        self.assertNotIn("CURRENT STATE (2026-12-25", archive)  # the marker never archives
+        self.assertIn("## Start a project", home_text)  # the rest of Home.md survives
+
+    def test_compact_without_marker_writes_nothing(self):
+        home = self.contract("Home.md")
+        home.write_text(home.read_text(encoding="utf-8")
+                        + "- PLAIN DATED BULLET (2026-12-01, owner): no marker anywhere.\n",
+                        encoding="utf-8")
+        original = home.read_text(encoding="utf-8")
+        result = run_bapo("compact", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("marker", result.stdout.lower())
+        self.assertEqual(home.read_text(encoding="utf-8"), original)
+        self.assertFalse(self.contract("archive.md").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

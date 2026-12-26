@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 from contextlib import ExitStack
+from datetime import date
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -624,7 +625,8 @@ def cmd_compact(args):
         return
     if plan["archive_text"] is not None:
         archive = vault / "archive.md"
-        previous = archive.read_text(encoding="utf-8") if archive.is_file() else ""
+        previous = (archive.read_text(encoding="utf-8") if archive.is_file()
+                    else "# Contract archive\n\nMoved by bapo compact; nothing deleted.\n\n")
         archive.write_text(previous + plan["archive_text"], encoding="utf-8")
     if plan["home_text"] is not None:
         (vault / "Home.md").write_text(plan["home_text"], encoding="utf-8")
@@ -639,9 +641,60 @@ def cmd_compact(args):
     print(f"COMPACT done: {len(plan['actions'])} actions; validator passes.")
 
 
+HANDOFF_HEADING = "## Current discovery handoff"
+
+
+def plan_home_archive(vault, actions):
+    """Archive handoff history around the CURRENT STATE marker; None when not applicable."""
+    home = vault / "Home.md"
+    if not home.is_file():
+        actions.append("Home.md: missing; nothing to archive")
+        return None
+    text = home.read_text(encoding="utf-8")
+    lines = text.splitlines(keepends=True)
+    start = next((i for i, line in enumerate(lines) if line.strip() == HANDOFF_HEADING), None)
+    if start is None:
+        actions.append("Home.md: no Current discovery handoff section; nothing to archive")
+        return None
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    section = lines[start:end]
+    bullets = []  # [first_line, last_line] index pairs inside the section
+    for i, line in enumerate(section):
+        if line.startswith("- "):
+            bullets.append([i, i])
+        elif bullets and line.strip() and not line.startswith("#"):
+            bullets[-1][1] = i  # a continuation line travels with its bullet
+    marker = next((tuple(b) for b in bullets if section[b[0]].startswith("- CURRENT STATE")), None)
+    if marker is None:
+        actions.append("Home.md: handoff section has no CURRENT STATE marker; nothing archived — "
+                       "run a bapo sync restatement first")
+        return None
+    moved = [section[a:b + 1] for a, b in map(tuple, bullets) if (a, b) != marker]
+    if not moved:
+        return None
+    moved_lines = [line for bullet in moved for line in bullet]
+    moved_spans = [(a, b) for a, b in map(tuple, bullets) if (a, b) != marker]
+    kept = []
+    for i, line in enumerate(section):
+        if any(a <= i <= b for a, b in moved_spans):
+            continue
+        kept.append(line)
+        if i == marker[1]:
+            kept.append("Full history: [[archive]]\n")
+    stamp = date.today().isoformat()
+    new_text = "".join(lines[:start]) + "".join(kept) + "".join(lines[end:])
+    actions.append(f"Home.md: {len(moved)} handoff history bullets moved to archive.md")
+    return new_text, ("## Handoff history (moved " + stamp + ")\n\n"
+                      + "".join(moved_lines) + "\n")
+
+
 def plan_compact(vault):
     """Compute every compaction action up front: archive text, new Home.md, file moves."""
-    return {"actions": [], "archive_text": None, "home_text": None, "file_moves": []}
+    actions = []
+    home_result = plan_home_archive(vault, actions)
+    home_text, archive_text = home_result if home_result else (None, None)
+    return {"actions": actions, "archive_text": archive_text,
+            "home_text": home_text, "file_moves": []}
 
 
 def manage(args):
