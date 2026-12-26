@@ -78,6 +78,64 @@ class CompactTests(unittest.TestCase):
         self.assertEqual(home.read_text(encoding="utf-8"), original)
         self.assertFalse(self.contract("archive.md").exists())
 
+    def test_compact_without_marker_moves_nothing_even_with_superseded_notes(self):
+        # RULE-010 acceptance: without the marker the run writes NOTHING — note moves included
+        self.write_note(
+            "rules/RULE-095.md",
+            'id: "RULE-095"\ntitle: "Old way five"\ntype: "rule"\ndecision: "superseded"\n'
+            'delivery: "not checked"\ntags: ["spec/rule"]\n',
+            "# RULE-095 — Old way five\n\nSuperseded by its replacement rule.\n")
+        index = self.contract("rules.md")
+        index.write_text(index.read_text(encoding="utf-8")
+                         + "- [[RULE-095]] — Old way five\n", encoding="utf-8")
+        home = self.contract("Home.md")
+        home.write_text(home.read_text(encoding="utf-8")
+                        + "- PLAIN DATED BULLET (2026-12-01, owner): no marker.\n", encoding="utf-8")
+        original = home.read_text(encoding="utf-8")
+        result = run_bapo("compact", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("marker", result.stdout.lower())
+        self.assertTrue(self.contract("rules/RULE-095.md").exists())  # nothing moved
+        self.assertFalse(self.contract("archive/RULE-095.md").exists())
+        self.assertEqual(home.read_text(encoding="utf-8"), original)
+        self.assertFalse(self.contract("archive.md").exists())
+
+    def test_compact_survives_home_without_trailing_newline(self):
+        home = self.contract("Home.md")
+        text = home.read_text(encoding="utf-8")
+        home.write_text(text + self.HISTORY.rstrip("\n"), encoding="utf-8")  # no trailing newline
+        result = run_bapo("compact", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        home_text = self.contract("Home.md").read_text(encoding="utf-8")
+        marker_line = [l for l in home_text.splitlines()
+                       if l.startswith("- CURRENT STATE")][0]
+        self.assertEqual(marker_line, self.HISTORY.splitlines()[2])  # pointer on its own line
+        self.assertIn("Full history: [[archive]]\n", home_text)
+
+    def test_compact_survives_archive_without_trailing_newline(self):
+        self.contract("archive.md").write_text("## Earlier block\n\n- last line no newline",
+                                               encoding="utf-8")
+        self.add_history()
+        result = run_bapo("compact", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        archive = self.contract("archive.md").read_text(encoding="utf-8")
+        # the appended heading must start on its own line, not glue onto the last line
+        self.assertNotIn("no newline## Handoff history", archive)
+        self.assertRegex(archive, r"no newline\n+## Handoff history")
+
+    def test_compact_keeps_blank_line_separated_paragraphs_in_home(self):
+        home = self.contract("Home.md")
+        home.write_text(home.read_text(encoding="utf-8") + self.HISTORY
+                        + "\nStanding guidance paragraph after a blank line: keep me in Home.\n",
+                        encoding="utf-8")
+        result = run_bapo("compact", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        home_text = self.contract("Home.md").read_text(encoding="utf-8")
+        self.assertIn("Standing guidance paragraph after a blank line: keep me in Home.",
+                      home_text)  # not swept into the archive
+        archive = self.contract("archive.md").read_text(encoding="utf-8")
+        self.assertNotIn("Standing guidance paragraph", archive)
+
     def write_note(self, relpath, frontmatter, body):
         self.contract(relpath).write_text(
             "---\n" + frontmatter + "---\n\n" + body, encoding="utf-8")
@@ -103,6 +161,10 @@ class CompactTests(unittest.TestCase):
         index.write_text(index.read_text(encoding="utf-8")
                          + "- [[RULE-091]] — Old way\n- [[RULE-092]] — New way\n"
                            "- [[Q-091]] — Settled question\n", encoding="utf-8")
+        home = self.contract("Home.md")  # the marker designates the current state first
+        home.write_text(home.read_text(encoding="utf-8")
+                        + "- CURRENT STATE (2026-12-25, the bapo sync restatement): the working "
+                          "state today.\n", encoding="utf-8")
         result = run_bapo("compact", self.tmp)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse(self.contract("rules/RULE-091.md").exists())

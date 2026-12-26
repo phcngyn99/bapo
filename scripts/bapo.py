@@ -615,19 +615,28 @@ def cmd_compact(args):
         refuse("the contract validator fails — repair the format first "
                "(python3 scripts/bapo.py doctor <project>) before compacting")
     plan = plan_compact(vault)
+    writes = len(plan["file_moves"]) + (1 if plan["archive_text"] else 0) \
+        + (1 if plan["home_text"] else 0)
     if not plan["actions"]:
         print("Nothing to compact.")
         return
-    print(f"COMPACT plan ({'dry-run — nothing written' if args.dry_run else 'applying'}):")
     for action in plan["actions"]:
         print(f"  {action}")
+    if writes == 0:
+        print("COMPACT done: nothing written; validator passes.")
+        return
+    print(f"COMPACT plan ({'dry-run — nothing written' if args.dry_run else 'applying'}), "
+          f"{writes} write(s):")
     if args.dry_run:
         return
     if plan["archive_text"] is not None:
         archive = vault / "archive.md"
         previous = (archive.read_text(encoding="utf-8") if archive.is_file()
                     else "# Contract archive\n\nMoved by bapo compact; nothing deleted.\n\n")
-        archive.write_text(previous + plan["archive_text"], encoding="utf-8")
+        if not previous.endswith("\n"):
+            previous += "\n"  # the appended heading must start on its own line
+        if plan["archive_text"] not in previous:  # a re-run after a partial apply never duplicates
+            archive.write_text(previous + plan["archive_text"], encoding="utf-8")
     if plan["home_text"] is not None:
         (vault / "Home.md").write_text(plan["home_text"], encoding="utf-8")
     for source, destination in plan["file_moves"]:
@@ -638,40 +647,49 @@ def cmd_compact(args):
         print("Validator still failing after compact:", file=sys.stderr)
         print(final.stdout + final.stderr, file=sys.stderr)
         sys.exit(1)
-    print(f"COMPACT done: {len(plan['actions'])} actions; validator passes.")
+    print(f"COMPACT done: {writes} write(s); validator passes.")
 
 
 HANDOFF_HEADING = "## Current discovery handoff"
 
 
 def plan_home_archive(vault, actions):
-    """Archive handoff history around the CURRENT STATE marker; None when not applicable."""
+    """Archive handoff history around the CURRENT STATE marker.
+
+    Returns ("blocked", None, None) when the marker is absent — nothing may be written,
+    ("clear", None, None) when the marker stands but no history needs moving, or
+    ("moved", new_home_text, archive_text).
+    """
     home = vault / "Home.md"
     if not home.is_file():
         actions.append("Home.md: missing; nothing to archive")
-        return None
-    text = home.read_text(encoding="utf-8")
-    lines = text.splitlines(keepends=True)
+        return "blocked", None, None
+    lines = home.read_text(encoding="utf-8").splitlines(keepends=True)
     start = next((i for i, line in enumerate(lines) if line.strip() == HANDOFF_HEADING), None)
     if start is None:
         actions.append("Home.md: no Current discovery handoff section; nothing to archive")
-        return None
+        return "blocked", None, None
     end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
     section = lines[start:end]
     bullets = []  # [first_line, last_line] index pairs inside the section
+    prev_blank = True
     for i, line in enumerate(section):
         if line.startswith("- "):
             bullets.append([i, i])
-        elif bullets and line.strip() and not line.startswith("#"):
+            prev_blank = False
+            continue
+        if bullets and line.strip() and not line.startswith("#") \
+                and (line[:1] in " \t" or not prev_blank):
             bullets[-1][1] = i  # a continuation line travels with its bullet
+        prev_blank = not line.strip()
     marker = next((tuple(b) for b in bullets if section[b[0]].startswith("- CURRENT STATE")), None)
     if marker is None:
         actions.append("Home.md: handoff section has no CURRENT STATE marker; nothing archived — "
                        "run a bapo sync restatement first")
-        return None
+        return "blocked", None, None
     moved = [section[a:b + 1] for a, b in map(tuple, bullets) if (a, b) != marker]
     if not moved:
-        return None
+        return "clear", None, None
     moved_lines = [line for bullet in moved for line in bullet]
     moved_spans = [(a, b) for a, b in map(tuple, bullets) if (a, b) != marker]
     kept = []
@@ -680,12 +698,14 @@ def plan_home_archive(vault, actions):
             continue
         kept.append(line)
         if i == marker[1]:
+            if not kept[-1].endswith("\n"):
+                kept[-1] += "\n"  # the pointer must start on its own line
             kept.append("Full history: [[archive]]\n")
     stamp = date.today().isoformat()
     new_text = "".join(lines[:start]) + "".join(kept) + "".join(lines[end:])
     actions.append(f"Home.md: {len(moved)} handoff history bullets moved to archive.md")
-    return new_text, ("## Handoff history (moved " + stamp + ")\n\n"
-                      + "".join(moved_lines) + "\n")
+    return "moved", new_text, ("## Handoff history (moved " + stamp + ")\n\n"
+                               + "".join(moved_lines) + "\n")
 
 
 def plan_note_moves(vault, actions, file_moves):
@@ -697,11 +717,7 @@ def plan_note_moves(vault, actions, file_moves):
         for path in sorted(directory.glob("*.md")):
             if not ID_NOTE.match(path.stem):
                 continue
-            try:
-                props = frontmatter_props(path)
-            except (OSError, UnicodeDecodeError) as exc:
-                actions.append(f"{folder}/{path.stem}.md: unreadable ({exc}); skipped")
-                continue
+            props = frontmatter_props(path)
             if not props:
                 actions.append(f"{folder}/{path.stem}.md: no readable frontmatter; "
                                f"classification impossible — run doctor first; skipped")
@@ -720,10 +736,11 @@ def plan_note_moves(vault, actions, file_moves):
 def plan_compact(vault):
     """Compute every compaction action up front: archive text, new Home.md, file moves."""
     actions = []
-    home_result = plan_home_archive(vault, actions)
-    home_text, archive_text = home_result if home_result else (None, None)
+    status, home_text, archive_text = plan_home_archive(vault, actions)
     file_moves = []
-    plan_note_moves(vault, actions, file_moves)
+    if status != "blocked":
+        # the marker designates the current state; only then may anything be compacted
+        plan_note_moves(vault, actions, file_moves)
     return {"actions": actions, "archive_text": archive_text,
             "home_text": home_text, "file_moves": file_moves}
 
