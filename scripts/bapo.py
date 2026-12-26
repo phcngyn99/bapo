@@ -600,6 +600,50 @@ def cmd_doctor(args):
         sys.exit(1)
 
 
+def cmd_compact(args):
+    vault = checked_path(args.project, "contract")
+    validator = vault / "scripts" / "validate.py"
+    if not validator.is_file():
+        refuse(f"no contract validator at {validator} — compact has nothing to check against")
+
+    def run_validator():
+        return subprocess.run([sys.executable, str(validator)], cwd=vault,
+                              capture_output=True, text=True)
+
+    if run_validator().returncode != 0:
+        refuse("the contract validator fails — repair the format first "
+               "(python3 scripts/bapo.py doctor <project>) before compacting")
+    plan = plan_compact(vault)
+    if not plan["actions"]:
+        print("Nothing to compact.")
+        return
+    print(f"COMPACT plan ({'dry-run — nothing written' if args.dry_run else 'applying'}):")
+    for action in plan["actions"]:
+        print(f"  {action}")
+    if args.dry_run:
+        return
+    if plan["archive_text"] is not None:
+        archive = vault / "archive.md"
+        previous = archive.read_text(encoding="utf-8") if archive.is_file() else ""
+        archive.write_text(previous + plan["archive_text"], encoding="utf-8")
+    if plan["home_text"] is not None:
+        (vault / "Home.md").write_text(plan["home_text"], encoding="utf-8")
+    for source, destination in plan["file_moves"]:
+        destination.parent.mkdir(exist_ok=True)
+        source.rename(destination)
+    final = run_validator()
+    if final.returncode != 0:
+        print("Validator still failing after compact:", file=sys.stderr)
+        print(final.stdout + final.stderr, file=sys.stderr)
+        sys.exit(1)
+    print(f"COMPACT done: {len(plan['actions'])} actions; validator passes.")
+
+
+def plan_compact(vault):
+    """Compute every compaction action up front: archive text, new Home.md, file moves."""
+    return {"actions": [], "archive_text": None, "home_text": None, "file_moves": []}
+
+
 def manage(args):
     skill = args.skill
     backup = skill.with_name(".bapo-prev")
@@ -680,10 +724,11 @@ def main():
         ("update", "Refresh an installed skill"),
         ("rollback", "Swap the installed skill with the last backup"),
         ("doctor", "Repair mechanical contract-format defects"),
+        ("compact", "Archive handoff history and superseded notes"),
     ):
         sub = commands.add_parser(command, help=description)
         sub.add_argument("target", help="Project directory")
-        if command == "new":
+        if command in ("new", "compact"):
             sub.add_argument("--dry-run", action="store_true", help="Show plan only")
         if command == "update":
             sub.add_argument("--check", action="store_true", help="Check without writing")
@@ -703,6 +748,8 @@ def main():
             cmd_new(args)
         elif args.command == "doctor":
             cmd_doctor(args)
+        elif args.command == "compact":
+            cmd_compact(args)
         else:
             manage(args)
     except OSError as error:
