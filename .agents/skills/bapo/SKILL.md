@@ -60,11 +60,23 @@ Discrepancies are findings for the owner to route, typically an `update`; sync i
 
 ## Compact preference
 
-When the contract's Home.md records `Compaction: compact`, replies default to compact form: bullet-first, minimal restatement, claims cited by note ID without quoting full text; `bapo full` restores full detail for one turn. Growth is still never trimmed silently: when sync observes handoff history accumulating behind a CURRENT STATE bullet, or superseded notes sitting in the working folders, it names those findings and may offer `python3 scripts/bapo.py compact <project> --dry-run` for the owner's approval — compaction never runs automatically, and running it is always the owner's explicit act ([[RULE-010]]).
+When the contract's Home.md records `Compaction: compact`:
+
+1. **Replies.** Bullet-first: one line per claim, every claim ends with its note ID in `[[…]]`; never restate a note's full text in a reply. `bapo full` suspends this for one turn — say so once when invoked.
+2. **Sync findings.** After the drift checks, if the handoff has history accumulated behind a `CURRENT STATE` bullet, or superseded notes sit in the working folders, offer exactly this command: `python3 scripts/bapo.py compact <project> --dry-run`. Never name other variants.
+3. **Never apply without approval.** Compaction runs only after the owner explicitly approves the printed plan. No approval, no run — not even after several turns.
+4. **Apply and prove.** After approval, run the command without `--dry-run`, then run the validator, then report the move list and exit code by quoting the command's own output verbatim. Never describe the moves from memory.
+
+Growth is never trimmed silently; compaction is always the owner's explicit act ([[RULE-010]]).
 
 ## Delegation
 
-Sessions dispatch subagents for the heavy work — broad exploration and audits, implementation waves, verification runs, anything long or independent — and keep their own context for conversation, grounding, decisions and recording ([[RULE-011]]). Dispatch prompts are pointer-form: note IDs and file:line anchors, not pasted paragraphs; subagent returns come back as conclusions with sources. A session never delegates its own same-turn reads of anything it edits or records, never delegates approval or grounding, and a subagent's output is cited evidence, never a decision; short direct checks stay in the session when dispatching costs more than doing.
+1. **Classify before acting.** Bulk reading, audits, implementation waves, verification runs, anything long or independent → subagent. Conversation, elicitation, grounding, decisions, contract edits, single-command checks → the session itself.
+2. **Dispatch prompt contents.** File paths, note IDs, file:line anchors, expected outputs — nothing else. Never paste note text into a dispatch.
+3. **Require sourced returns.** One line per finding, each with its source (file:line or command output). A return with conclusions but no sources is rejected and re-dispatched with the source requirement named.
+4. **Cite what you record.** Any claim recorded from a subagent's return names that source; a claim without a source is not recorded.
+5. **Never delegate.** Same-turn disk reads of anything the session edits or records; approval; grounding decisions; the validator's verdict. A subagent's output is cited evidence, never a decision ([[RULE-011]]).
+6. **Ambiguity returns upward.** A subagent that cannot resolve something from its brief reports the ambiguity; the session decides.
 
 ## Consult
 
