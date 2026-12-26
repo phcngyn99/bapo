@@ -51,11 +51,22 @@ class CompactTests(unittest.TestCase):
         home = self.contract("Home.md")
         home.write_text(home.read_text(encoding="utf-8") + self.HISTORY, encoding="utf-8")
 
+    @staticmethod
+    def section(text, heading):
+        lines = text.splitlines(keepends=True)
+        start = next(i for i, l in enumerate(lines) if l.strip() == heading)
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
+                   len(lines))
+        return "".join(lines[start:end])
+
     def test_compact_archives_handoff_history_around_the_marker(self):
         self.add_history()
+        before = self.section(self.contract("Home.md").read_text(encoding="utf-8"),
+                              "## Start a project")
         result = run_bapo("compact", self.tmp)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         home_text = self.contract("Home.md").read_text(encoding="utf-8")
+        self.assertEqual(self.section(home_text, "## Start a project"), before)  # byte-identical
         self.assertIn("CURRENT STATE", home_text)  # the marker bullet stays
         self.assertIn("Full history: [[archive]]", home_text)  # pointer added
         self.assertNotIn("OLD RULE WORK (2026-12-01", home_text)  # history leaves Home.md

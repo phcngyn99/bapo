@@ -358,38 +358,43 @@ def derive_frontmatter(folder, stem, text, repairs, reports):
     return "---\n" + "\n".join(fields) + "\n---\n\n"
 
 
-def repair_frontmatter(vault, repairs, reports):
+def id_notes(vault):
+    """Yield (folder, path) for every ID-shaped note in the note folders, sorted."""
     for folder in NOTE_FOLDERS:
         directory = vault / folder
         if not directory.is_dir():
             continue
         for path in sorted(directory.glob("*.md")):
-            if not ID_NOTE.match(path.stem):
-                continue
-            if path.is_symlink():
-                reports.append(f"{folder}/{path.stem}.md: symlink; skipped")
-                continue
-            try:
-                text = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError) as exc:
-                reports.append(f"{folder}/{path.stem}.md: unreadable ({exc}); skipped")
-                continue
+            if ID_NOTE.match(path.stem):
+                yield folder, path
+
+
+def repair_frontmatter(vault, repairs, reports):
+    for folder, path in id_notes(vault):
+        if path.is_symlink():
+            reports.append(f"{folder}/{path.stem}.md: symlink; skipped")
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            reports.append(f"{folder}/{path.stem}.md: unreadable ({exc}); skipped")
+            continue
+        if text.startswith("---\n"):
+            continue
+        note = ""
+        if text.startswith("\ufeff"):
+            text = text[1:]  # a BOM hides the frontmatter block from every reader
+            note = " (BOM dropped)"
             if text.startswith("---\n"):
+                path.write_text(text, encoding="utf-8")
+                repairs.append(f"{folder}/{path.stem}.md: BOM dropped; frontmatter intact")
                 continue
-            note = ""
-            if text.startswith("\ufeff"):
-                text = text[1:]  # a BOM hides the frontmatter block from every reader
-                note = " (BOM dropped)"
-                if text.startswith("---\n"):
-                    path.write_text(text, encoding="utf-8")
-                    repairs.append(f"{folder}/{path.stem}.md: BOM dropped; frontmatter intact")
-                    continue
-            frontmatter = derive_frontmatter(folder, path.stem, text, repairs, reports)
-            if frontmatter is None:
-                continue
-            path.write_text(frontmatter + text, encoding="utf-8")
-            repairs.append(f"{folder}/{path.stem}.md: frontmatter added "
-                           f"(derived from the note's own body lines){note}")
+        frontmatter = derive_frontmatter(folder, path.stem, text, repairs, reports)
+        if frontmatter is None:
+            continue
+        path.write_text(frontmatter + text, encoding="utf-8")
+        repairs.append(f"{folder}/{path.stem}.md: frontmatter added "
+                       f"(derived from the note's own body lines){note}")
 
 
 def repair_index(vault, repairs, reports):
@@ -408,8 +413,8 @@ def repair_index(vault, repairs, reports):
             reports.append(f"{index_name}: unreadable ({exc}); skipped")
             continue
         changed = False
-        for path in sorted(directory.glob("*.md")):
-            if not ID_NOTE.match(path.stem):
+        for iter_folder, path in id_notes(vault):
+            if iter_folder != folder:
                 continue
             if f"[[{path.stem}" in index_text:
                 continue
@@ -481,93 +486,87 @@ def normalize_wording(payload):
 
 
 def repair_status(vault, repairs, reports):
-    for folder in NOTE_FOLDERS:
-        directory = vault / folder
-        if not directory.is_dir():
+    for folder, path in id_notes(vault):
+        if path.is_symlink():
+            reports.append(f"{folder}/{path.stem}.md: symlink; skipped")
             continue
-        for path in sorted(directory.glob("*.md")):
-            if not ID_NOTE.match(path.stem):
-                continue
-            if path.is_symlink():
-                reports.append(f"{folder}/{path.stem}.md: symlink; skipped")
-                continue
-            try:
-                text = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError) as exc:
-                reports.append(f"{folder}/{path.stem}.md: unreadable ({exc}); skipped")
-                continue
-            if not text.startswith("---\n"):
-                continue  # no frontmatter: the frontmatter repair owns this note
-            lines = text.splitlines(keepends=True)
-            fm_end = next((i for i, line in enumerate(lines)
-                           if line.strip() == "---" and i > 0), None)
-            if fm_end is None:
-                reports.append(f"{folder}/{path.stem}.md: unclosed frontmatter block; skipped")
-                continue
-            props = frontmatter_props(path)
-            records = [(m.group(2), i) for i, line in enumerate(lines)
-                       if i > fm_end and (m := RECORD_LINE.match(line))]
-            changed = False
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            reports.append(f"{folder}/{path.stem}.md: unreadable ({exc}); skipped")
+            continue
+        if not text.startswith("---\n"):
+            continue  # no frontmatter: the frontmatter repair owns this note
+        lines = text.splitlines(keepends=True)
+        fm_end = next((i for i, line in enumerate(lines)
+                       if line.strip() == "---" and i > 0), None)
+        if fm_end is None:
+            reports.append(f"{folder}/{path.stem}.md: unclosed frontmatter block; skipped")
+            continue
+        props = frontmatter_props(path)
+        records = [(m.group(2), i) for i, line in enumerate(lines)
+                   if i > fm_end and (m := RECORD_LINE.match(line))]
+        changed = False
 
-            # 1) wording normalization on every column-0 Delivery line (suffix preserved)
-            for kind, i in records:
-                if kind != "Delivery":
+        # 1) wording normalization on every column-0 Delivery line (suffix preserved)
+        for kind, i in records:
+            if kind != "Delivery":
+                continue
+            m = RECORD_LINE.match(lines[i])
+            fixed = normalize_wording(m.group(3))
+            if fixed != m.group(3):
+                lines[i] = lines[i][:m.start(3)] + fixed + lines[i][m.end(3):]
+                changed = True
+                repairs.append(f"{folder}/{path.stem}.md: delivery wording CHECKED -> verified")
+
+        # re-read payloads after wording normalization
+        payloads = {i: RECORD_LINE.match(lines[i]).group(3) for _, i in records}
+
+        # 2) sync per kind, latest record governs
+        for kind in ("Decision", "Delivery", "Status"):
+            key = kind_key(kind)
+            recs = [i for k, i in records if k == kind or
+                    (kind == "Decision" and k.startswith("Decision"))]
+            if not recs or key not in props:
+                continue
+            values = [status_value(payloads[i], KIND_VOCAB[key]) for i in recs]
+            latest = values[-1]
+            fm_val = props.get(key)
+            if latest is None:
+                if fm_val is not None:
+                    reports.append(f"{folder}/{path.stem}.md: {key} conflict — the body's latest "
+                                   f"{kind} record ({payloads[recs[-1]].strip()}) is not legal "
+                                   f"vocabulary; frontmatter says {fm_val!r}; left untouched")
+                continue
+            if len(values) >= 2:
+                if fm_val == latest:
                     continue
-                m = RECORD_LINE.match(lines[i])
-                fixed = normalize_wording(m.group(3))
-                if fixed != m.group(3):
-                    lines[i] = lines[i][:m.start(3)] + fixed + lines[i][m.end(3):]
+                # frontmatter follows the note's own latest record
+                for j in range(1, fm_end):
+                    if re.match(rf"^{key}:\s", lines[j]):
+                        lines[j] = f'{key}: "{latest}"\n'
+                        break
+                m = RECORD_LINE.match(lines[recs[0]])
+                swap = value_token_pattern(KIND_VOCAB[key])
+                replaced = swap.match(payloads[recs[0]])
+                if replaced:
+                    # replace only the value token; rationale/evidence text survives
+                    new_payload = latest + replaced.group(2)
+                    lines[recs[0]] = (lines[recs[0]][:m.start(3)] + new_payload
+                                      + lines[recs[0]][m.end(3):])
                     changed = True
-                    repairs.append(f"{folder}/{path.stem}.md: delivery wording CHECKED -> verified")
+                    repairs.append(f"{folder}/{path.stem}.md: {key} synced to the body's "
+                                   f"latest record ({latest})")
+                else:
+                    reports.append(f"{folder}/{path.stem}.md: {key} header does not start with "
+                                   f"a legal value; left untouched for manual repair")
+            elif fm_val is not None and fm_val != latest:
+                reports.append(f"{folder}/{path.stem}.md: {key} conflict — frontmatter says "
+                               f"{fm_val!r}, the body's only {kind} record says {latest!r}; "
+                               f"no chronology to arbitrate; left untouched")
 
-            # re-read payloads after wording normalization
-            payloads = {i: RECORD_LINE.match(lines[i]).group(3) for _, i in records}
-
-            # 2) sync per kind, latest record governs
-            for kind in ("Decision", "Delivery", "Status"):
-                key = kind_key(kind)
-                recs = [i for k, i in records if k == kind or
-                        (kind == "Decision" and k.startswith("Decision"))]
-                if not recs or key not in props:
-                    continue
-                values = [status_value(payloads[i], KIND_VOCAB[key]) for i in recs]
-                latest = values[-1]
-                fm_val = props.get(key)
-                if latest is None:
-                    if fm_val is not None:
-                        reports.append(f"{folder}/{path.stem}.md: {key} conflict — the body's latest "
-                                       f"{kind} record ({payloads[recs[-1]].strip()}) is not legal "
-                                       f"vocabulary; frontmatter says {fm_val!r}; left untouched")
-                    continue
-                if len(values) >= 2:
-                    if fm_val == latest:
-                        continue
-                    # frontmatter follows the note's own latest record
-                    for j in range(1, fm_end):
-                        if re.match(rf"^{key}:\s", lines[j]):
-                            lines[j] = f'{key}: "{latest}"\n'
-                            break
-                    m = RECORD_LINE.match(lines[recs[0]])
-                    swap = value_token_pattern(KIND_VOCAB[key])
-                    replaced = swap.match(payloads[recs[0]])
-                    if replaced:
-                        # replace only the value token; rationale/evidence text survives
-                        new_payload = latest + replaced.group(2)
-                        lines[recs[0]] = (lines[recs[0]][:m.start(3)] + new_payload
-                                          + lines[recs[0]][m.end(3):])
-                        changed = True
-                        repairs.append(f"{folder}/{path.stem}.md: {key} synced to the body's "
-                                       f"latest record ({latest})")
-                    else:
-                        reports.append(f"{folder}/{path.stem}.md: {key} header does not start with "
-                                       f"a legal value; left untouched for manual repair")
-                elif fm_val is not None and fm_val != latest:
-                    reports.append(f"{folder}/{path.stem}.md: {key} conflict — frontmatter says "
-                                   f"{fm_val!r}, the body's only {kind} record says {latest!r}; "
-                                   f"no chronology to arbitrate; left untouched")
-
-            if changed:
-                path.write_text("".join(lines), encoding="utf-8")
+        if changed:
+            path.write_text("".join(lines), encoding="utf-8")
 
 
 def cmd_doctor(args):
@@ -710,27 +709,21 @@ def plan_home_archive(vault, actions):
 
 def plan_note_moves(vault, actions, file_moves):
     """Relocate superseded ID notes to archive/; links resolve by filename across folders."""
-    for folder in NOTE_FOLDERS:
-        directory = vault / folder
-        if not directory.is_dir():
+    for folder, path in id_notes(vault):
+        props = frontmatter_props(path)
+        if not props:
+            actions.append(f"{folder}/{path.stem}.md: no readable frontmatter; "
+                           f"classification impossible — run doctor first; skipped")
             continue
-        for path in sorted(directory.glob("*.md")):
-            if not ID_NOTE.match(path.stem):
-                continue
-            props = frontmatter_props(path)
-            if not props:
-                actions.append(f"{folder}/{path.stem}.md: no readable frontmatter; "
-                               f"classification impossible — run doctor first; skipped")
-                continue
-            if props.get("decision") != "superseded":
-                continue
-            destination = vault / "archive" / path.name
-            if destination.exists():
-                actions.append(f"{folder}/{path.stem}.md: archive/{path.name} already exists; "
-                               f"refusing to overwrite; skipped")
-                continue
-            file_moves.append((path, destination))
-            actions.append(f"{folder}/{path.stem}.md moved to archive/{path.name} (superseded)")
+        if props.get("decision") != "superseded":
+            continue
+        destination = vault / "archive" / path.name
+        if destination.exists():
+            actions.append(f"{folder}/{path.stem}.md: archive/{path.name} already exists; "
+                           f"refusing to overwrite; skipped")
+            continue
+        file_moves.append((path, destination))
+        actions.append(f"{folder}/{path.stem}.md moved to archive/{path.name} (superseded)")
 
 
 def plan_compact(vault):
