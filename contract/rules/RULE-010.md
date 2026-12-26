@@ -10,7 +10,7 @@ related: ["[[RULE-009]]"]
 
 # RULE-010 — Compact mode archives contract growth without deleting anything
 
-Decision: approved — the owner's target: a long-lived project's contract grows unboundedly (leather-nesting's Home.md handoff carries hundreds of lines of dated history behind one current-state bullet; superseded notes sit in the working folders forever). The owner approved full scope now and an explicit command as the trigger, with a persistent preference recorded in the contract.
+Decision: approved — the owner's target, stated 2026-12-26: (a) the **agent reading set** — a fresh session reads the current handoff and current law only; history is opt-in via the archive, never a default read; and (b) **context economy** — every line of old text in the working set is context an agent burns before any real work; compact keeps that spend at the minimum. The immediate occasion: leather-nesting's Home.md carried hundreds of lines of dated history behind one current-state bullet, and superseded notes sat in the working folders forever. The owner approved full scope now and an explicit command as the trigger, with a persistent preference recorded in the contract.
 
 Delivery: implemented — built, reviewed and exercised (evidence below).
 
