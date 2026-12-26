@@ -78,6 +78,41 @@ class CompactTests(unittest.TestCase):
         self.assertEqual(home.read_text(encoding="utf-8"), original)
         self.assertFalse(self.contract("archive.md").exists())
 
+    def write_note(self, relpath, frontmatter, body):
+        self.contract(relpath).write_text(
+            "---\n" + frontmatter + "---\n\n" + body, encoding="utf-8")
+
+    def test_compact_moves_superseded_notes_and_keeps_links(self):
+        self.write_note(
+            "rules/RULE-091.md",
+            'id: "RULE-091"\ntitle: "Old way"\ntype: "rule"\ndecision: "superseded"\n'
+            'delivery: "not checked"\ntags: ["spec/rule"]\n',
+            "# RULE-091 — Old way\n\nSuperseded by [[RULE-092]].\n")
+        self.write_note(
+            "rules/RULE-092.md",
+            'id: "RULE-092"\ntitle: "New way"\ntype: "rule"\ndecision: "approved"\n'
+            'delivery: "not checked"\nrelated: ["[[RULE-091]]"]\ntags: ["spec/rule"]\n',
+            "# RULE-092 — New way\n\nSupersedes [[RULE-091]].\n")
+        self.write_note(
+            "questions/Q-091.md",
+            'id: "Q-091"\ntitle: "Settled question"\ntype: "question"\nstatus: "resolved"\n'
+            'tags: ["spec/question"]\n',
+            "# Q-091 — Settled question\n\nStatus: resolved\n")
+        # index entries so the validator's index-completeness check sees live notes
+        index = self.contract("rules.md")
+        index.write_text(index.read_text(encoding="utf-8")
+                         + "- [[RULE-091]] — Old way\n- [[RULE-092]] — New way\n"
+                           "- [[Q-091]] — Settled question\n", encoding="utf-8")
+        result = run_bapo("compact", self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(self.contract("rules/RULE-091.md").exists())
+        self.assertTrue(self.contract("archive/RULE-091.md").exists())
+        self.assertTrue(self.contract("rules/RULE-092.md").exists())  # approved never moves
+        self.assertTrue(self.contract("questions/Q-091.md").exists())  # resolved never moves
+        check = subprocess.run([sys.executable, str(self.contract("scripts/validate.py"))],
+                               capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)  # link into archive/ resolves
+
 
 if __name__ == "__main__":
     unittest.main()

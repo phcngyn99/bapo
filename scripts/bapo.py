@@ -688,13 +688,44 @@ def plan_home_archive(vault, actions):
                       + "".join(moved_lines) + "\n")
 
 
+def plan_note_moves(vault, actions, file_moves):
+    """Relocate superseded ID notes to archive/; links resolve by filename across folders."""
+    for folder in NOTE_FOLDERS:
+        directory = vault / folder
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.md")):
+            if not ID_NOTE.match(path.stem):
+                continue
+            try:
+                props = frontmatter_props(path)
+            except (OSError, UnicodeDecodeError) as exc:
+                actions.append(f"{folder}/{path.stem}.md: unreadable ({exc}); skipped")
+                continue
+            if not props:
+                actions.append(f"{folder}/{path.stem}.md: no readable frontmatter; "
+                               f"classification impossible — run doctor first; skipped")
+                continue
+            if props.get("decision") != "superseded":
+                continue
+            destination = vault / "archive" / path.name
+            if destination.exists():
+                actions.append(f"{folder}/{path.stem}.md: archive/{path.name} already exists; "
+                               f"refusing to overwrite; skipped")
+                continue
+            file_moves.append((path, destination))
+            actions.append(f"{folder}/{path.stem}.md moved to archive/{path.name} (superseded)")
+
+
 def plan_compact(vault):
     """Compute every compaction action up front: archive text, new Home.md, file moves."""
     actions = []
     home_result = plan_home_archive(vault, actions)
     home_text, archive_text = home_result if home_result else (None, None)
+    file_moves = []
+    plan_note_moves(vault, actions, file_moves)
     return {"actions": actions, "archive_text": archive_text,
-            "home_text": home_text, "file_moves": []}
+            "home_text": home_text, "file_moves": file_moves}
 
 
 def manage(args):
