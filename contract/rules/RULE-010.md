@@ -18,6 +18,8 @@ Delivery: implemented — built, reviewed and exercised (evidence below).
 
 The preference is a line in the project's Home.md recording `Compaction: compact` (owner, date). Once recorded, BAPO's sync and consult replies default to compact form — bullet-first, minimal restatement, citations by note ID without quoting full text — and `bapo full` restores full detail for a turn. Compaction itself never runs automatically: `python3 scripts/bapo.py compact <project>` is explicit, supports `--dry-run`, prints every move, and never deletes.
 
+- **The restatement is a pointer, not a narrative.** The sync's `CURRENT STATE` bullet carries a size ceiling of about ten lines: it names the current state, cites the owning note IDs, and lists open items — it cites instead of narrating. Details live in the ID notes; a fresh session follows links only for its actual thread. A restatement that needs more than the ceiling is a signal its content belongs in notes, not in Home.md.
+
 The command's mechanical rules:
 
 - **Home.md handoff history.** If the Current discovery handoff section carries a bullet beginning `CURRENT STATE` (the marker the sync restatement already writes), that bullet stays and every other bullet in the section moves to `contract/archive.md` — dated, appended in order, nothing rewritten — and Home.md keeps a one-line pointer to the archive. Without the marker the command reports and changes nothing: designating the current state is the owner's sync, not the command's guess.
